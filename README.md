@@ -147,14 +147,10 @@ YDNote-for-Web/
 |---|---|
 | [PLAN.md](PLAN.md) | 总体方案、平台路线、风险与变更记录 |
 | [docs/project-structure.md](docs/project-structure.md) | 目录结构与文件职责 |
-| [docs/checkin-reverse-engineering.md](docs/checkin-reverse-engineering.md) | 签到 API 逆向、参数构造与闭环验证 |
 | [docs/poc/macos-desktop.md](docs/poc/macos-desktop.md) | macOS 桌面 PoC 记录 |
 | [docs/poc/checkin-integration-plan.md](docs/poc/checkin-integration-plan.md) | 签到 + 空间状态集成方案 |
-| [docs/self-login-feasibility.md](docs/self-login-feasibility.md) | 登录页改造与自写登录界面可行性 |
-| [docs/md-mode-analysis.md](docs/md-mode-analysis.md) | Markdown 模式锁定分析 |
 | [docs/browser-requirements.md](docs/browser-requirements.md) | 有道网页版的浏览器 / 内核要求 |
 | [docs/tauri-revisit.md](docs/tauri-revisit.md) | Tauri 重新评估与最终路线 |
-| [docs/android-reward-ad-reverse.md](docs/android-reward-ad-reverse.md) | Android 广告领空间逆向（暂不移植） |
 
 ## 路线图
 

@@ -22,3 +22,9 @@ cookies.txt
 # 系统
 .DS_Store
 *.log
+
+# 逆向分析文档（含接口/反编译细节，仅本地保留，禁止提交）
+docs/checkin-reverse-engineering.md
+docs/android-reward-ad-reverse.md
+docs/self-login-feasibility.md
+docs/md-mode-analysis.md
