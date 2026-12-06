@@ -1,0 +1,3 @@
+/* 简体中文显示名 */
+CFBundleName = "有道云笔记";
+CFBundleDisplayName = "有道云笔记 网页版";

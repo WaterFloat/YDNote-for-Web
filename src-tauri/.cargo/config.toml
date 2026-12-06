@@ -1,0 +1,12 @@
+# OHOS 交叉编译配置（骨架，Stage 0 OHOS PoC 阶段按本机 DevEco SDK 路径填写）。
+# 参考：docs/tauri-revisit.md §六 与 cc-switch 的 src-tauri/.cargo/config.toml。
+#
+# 需要按实际 SDK 路径替换 <DEV_ECO_SDK>/openharmony/native：
+# [target.aarch64-unknown-linux-ohos]
+# linker = "<DEV_ECO_SDK>/native/llvm/bin/clang"
+# ar = "<DEV_ECO_SDK>/native/llvm/bin/llvm-ar"
+# rustflags = [
+#   "-C", "link-arg=-target", "-C", "link-arg=aarch64-linux-ohos",
+#   "-C", "link-arg=--sysroot=<DEV_ECO_SDK>/native/sysroot",
+#   "-C", "link-arg=-fuse-ld=lld", "-C", "link-arg=--rtlib=compiler-rt",
+# ]

@@ -1,0 +1,24 @@
+# Node
+node_modules/
+dist/
+
+# Rust
+src-tauri/target/
+src-tauri/gen/schemas/
+
+# 生成的鸿蒙工程（PoC 时由 tauri 生成，按需提交或忽略）
+src-tauri/gen/ohos/entry/build/
+src-tauri/gen/ohos/entry/.cxx/
+src-tauri/gen/ohos/node_modules/
+
+# 签名材料 / 凭据（禁止提交）
+*.keystore
+*.p12
+*.mobileprovision
+*.cer
+.cstk
+cookies.txt
+
+# 系统
+.DS_Store
+*.log

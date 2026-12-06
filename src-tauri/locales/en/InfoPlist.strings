@@ -1,0 +1,3 @@
+/* English display name */
+CFBundleName = "YDNote for Web";
+CFBundleDisplayName = "YDNote for Web";

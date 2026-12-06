@@ -1,0 +1,15 @@
+{
+  "$schema": "../../gen/schemas/desktop-schema.json",
+  "identifier": "ohos",
+  "description": "OpenHarmony 平台能力（参考 cc-switch，ArkWeb 无系统托盘/原生对话框/自更新）。注意：此文件仅 OHOS 构建时放回 capabilities/ 目录，稳定版桌面构建不解析（openHarmony 平台值仅 feat/open-harmony 分支支持）。",
+  "windows": ["main"],
+  "platforms": ["openHarmony"],
+  "permissions": [
+    "core:default",
+    "core:window:allow-start-dragging",
+    "core:window:allow-minimize",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-is-maximized",
+    "core:window:allow-close"
+  ]
+}

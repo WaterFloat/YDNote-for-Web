@@ -1,0 +1,23 @@
+[package]
+name = "ydnote-for-web"
+version = "1.0.0"
+description = "有道云笔记网页套壳版"
+edition = "2021"
+rust-version = "1.77"
+
+[lib]
+name = "ynote_wrapper_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+# tray-icon：macOS 顶部菜单栏常驻图标（关窗后应用仍存活，点图标可唤回）。
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# 注意（鸿蒙路线 A）：使用官方 feat/open-harmony 分支时需按
+# docs/tauri-revisit.md §六 的 [patch.crates-io] 覆盖 tauri/wry/tao 等依赖。
+# 该 patch 段在 Stage 0 OHOS PoC 阶段按参考项目补齐，暂不写入以免污染桌面构建。
