@@ -48,6 +48,34 @@ YDNote for Web 是一个基于 **Tauri 2** 的桌面套壳：Rust 创建原生�
 | **后退 / 刷新** | 左下角视图切换栏新增两个按钮，与官方按钮同风格，展开型和紧凑型侧栏都可用。 |
 | **无闪烁** | 用 `MutationObserver` + `requestAnimationFrame` 合帧处理 Angular 重渲染；登录页外围元素用早注入 CSS 隐藏，避免“先显示再消失”。 |
 
+## 界面预览
+
+**主窗口**——左侧栏提供展开型与紧凑型两种布局：
+
+<p align="center">
+  <img src="docs/assets/screenshots/img1.webp" alt="主窗口整体界面 - 非紧凑型" width="100%">
+  <br>
+  <em>展开型（非紧凑型）侧栏</em>
+</p>
+
+<p align="center">
+  <img src="docs/assets/screenshots/img2.webp" alt="主窗口整体界面 - 紧凑型" width="100%">
+  <br>
+  <em>紧凑型侧栏</em>
+</p>
+
+**原生头像菜单**——签到入口与笔记空间状态：
+
+<p align="center">
+  <img src="docs/assets/screenshots/img3.webp" alt="原生头像菜单：签到 + 空间状态" width="100%">
+</p>
+
+**登录页**——仅保留中间登录卡片：
+
+<p align="center">
+  <img src="docs/assets/screenshots/img4.webp" alt="登录页" width="38%">
+</p>
+
 ## 平台支持
 
 | 平台 | 渲染内核 | 状态 |
