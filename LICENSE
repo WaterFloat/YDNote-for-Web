@@ -1,16 +1,45 @@
-MIT License
+YDNote for Web — 非商业用途源代码许可
+（基于 MIT 结构，附加非商业用途限制；非 OSI 标准开源许可）
+Non-Commercial Source License (MIT-based, with a non-commercial restriction; not an OSI-standard open-source license)
 
 Copyright (c) 2026 WaterFloat
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+1. 授权 / Grant
+
+在遵守本许可条款的前提下，任何个人或组织可免费获得、使用、复制、修改、
+合并、发布与分发本软件及其相关文档（以下简称“软件”），但**仅限于非商业用途**。
+
+Subject to the terms of this license, any person or organization may freely
+obtain, use, copy, modify, merge, publish and distribute this software and its
+associated documentation (the "Software"), **but ONLY for non-commercial purposes**.
+
+2. 非商业用途限制 / Non-Commercial Restriction
+
+本软件仅可用于非商业目的，包括但不限于个人学习、技术研究、非营利活动。
+任何以营利为目的的商业用途——例如销售、出租、捆绑销售、用于付费服务、
+广告变现、商业部署、企业内部署等——**必须事先取得版权人的书面授权**，
+未经书面授权，不得进行任何商业使用。
+
+The Software may be used ONLY for non-commercial purposes, including but not
+limited to personal learning, technical research and non-profit activities.
+Any commercial use for profit — such as selling, renting, bundling for sale,
+use in paid services, advertising monetization, commercial deployment, or
+enterprise deployment — **requires prior written authorization from the
+copyright holder**. Without such written authorization, no commercial use is
+permitted.
+
+3. 条件 / Conditions
+
+上述版权声明与本许可声明须包含于本软件所有副本或实质性部分中。
 
 The above copyright notice and this permission notice shall be included in all
 copies or substantial portions of the Software.
+
+4. 无担保 / No Warranty
+
+本软件按“现状”提供，不附带任何明示或暗示的担保，包括但不限于适销性、
+特定用途适用性等。在任何情况下，版权人对因使用或无法使用本软件而产生的
+任何直接、间接、附带、衍生或惩罚性损害不承担责任。
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
 IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
@@ -19,3 +48,14 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+5. 第三方权益 / Third-Party Rights
+
+本许可仅覆盖本软件的源代码，不授予对任何第三方（包括“有道云笔记”名称、
+Logo、服务、接口等）的任何权利。因使用本软件而涉及的第三方权益，使用者须
+自行取得授权并承担全部风险。
+
+This license covers only the source code of this Software and grants no rights
+over any third-party assets (including the "有道云笔记" name, logo, services and
+APIs). Any third-party rights involved in using this Software must be obtained
+by the user independently, at the user's own risk.
