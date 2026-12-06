@@ -16,6 +16,8 @@
 > [!WARNING]
 > **非官方项目。** 本项目与网易有道及其关联公司无任何关联。
 > “有道云笔记”名称、Logo 及相关素材归权利人所有，本项目仅用于个人学习与技术研究。
+> 本项目全程使用 **DeepSeek Harness** 完成，作者本人未亲手编写任何一行代码。
+> 本项目**仅用于个人学习**，不构成任何商业用途，作者**不承担任何法律责任**。
 > 签到等操作通过网页版同源接口完成，可能随官方策略调整失效，也可能触发风控；
 > 请自行评估账号风险，并遵守有道云笔记的服务条款。使用本项目即表示你已知悉并自行承担后果。
 
@@ -185,6 +187,7 @@ YDNote-for-Web/
 
 ## 致谢
 
+- [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) — 本项目全程由该智能开发环境完成，作者本人未亲手编写任何一行代码
 - [Tauri](https://tauri.app/) — 跨平台原生应用框架
 - [有道云笔记网页版](https://note.youdao.com/web/) — 被承载的 Web 应用
 - [cc-switch HarmonyOS 移植](https://atomgit.com/qq8864/cc-switch-harmonyos) — 鸿蒙路线参考
