@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/banner.svg" alt="YDNote — 有道云笔记非官方原生桌面壳">
+  <img src="docs/assets/banner.svg" alt="YDNote for Web — 有道云笔记非官方原生桌面壳">
 </p>
 
 <p align="center">
@@ -21,7 +21,7 @@
 
 ## 项目简介
 
-YDNote 是一个基于 **Tauri 2** 的桌面套壳：Rust 创建原生窗口，直接加载
+YDNote for Web 是一个基于 **Tauri 2** 的桌面套壳：Rust 创建原生窗口，直接加载
 `https://note.youdao.com/web/`，再通过 `initialization_script` 注入一小段原生 JavaScript，
 在不修改网页源码、不重写编辑器的前提下增强使用体验。
 
@@ -125,7 +125,7 @@ pnpm build
 ## 目录结构
 
 ```text
-YDNote/
+YDNote-for-Web/
 ├── src-tauri/
 │   ├── src/lib.rs                  # 窗口创建、尺寸切换、OAuth 子窗口、注入入口
 │   ├── inject/signin-panel.js      # 页面增强：签到 / 精简 / 登录页 / 导航
