@@ -1,0 +1,83 @@
+# Windows 版 CI 构建（多架构 NSIS 安装包）。
+# 在 GitHub 托管的 windows-latest runner 上编译 Rust + 渲染层，为三个架构各产出一个 NSIS EXE：
+#   - x86   (i686-pc-windows-msvc)      → YDNote-for-Web_1.0.0_x86-setup.exe
+#   - x64   (x86_64-pc-windows-msvc)    → YDNote-for-Web_1.0.0_x64-setup.exe
+#   - arm64 (aarch64-pc-windows-msvc)   → YDNote-for-Web_1.0.0_arm64-setup.exe
+# 每个安装包绑定单一架构（一个 EXE 不能同时含 x86+x64 原生二进制）；
+# 要"x86 系统装 32 位原生、x64 系统装 64 位原生"，需按架构分发对应安装包。
+# （若接受恒以 32 位运行，单个 x86 安装包即可装遍 x86/x64/ARM64 —— WOW64 / x86 模拟。）
+#
+# 触发：main 分支 push / PR / 手动 dispatch / 版本 tag。
+#
+# 说明：
+# - Tauri 2 在 Windows 使用系统 WebView2（Evergreen），未装时 NSIS 安装器用
+#   downloadBootstrapper 自动下载运行时。
+# - 本仓库 Cargo.toml 通过 [patch.crates-io] 引用了若干 GitHub fork
+#   （tauri / tao / wry / openharmony-ability），cargo 需在 CI 上拉取，网络可用即可。
+# - 非本机架构的 MSVC 链接：ilammy/msvc-dev-cmd 把对应架构的 cl.exe/link.exe 注入 PATH，
+#   供 cargo 的 i686 / aarch64 目标找到正确链接器。
+name: Windows Build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86
+            target: i686-pc-windows-msvc
+          - arch: x64
+            target: x86_64-pc-windows-msvc
+          - arch: arm64
+            target: aarch64-pc-windows-msvc
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.12.3
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      # 把对应架构的 MSVC 链接器注入 PATH，让 cargo 用正确的 link.exe/cl.exe。
+      - name: MSVC developer environment (${{ matrix.arch }})
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: win-${{ matrix.target }}
+
+      - name: Install frontend dependencies
+        run: pnpm install
+
+      - name: Build NSIS installer (${{ matrix.arch }})
+        run: pnpm exec tauri build --bundles nsis --target ${{ matrix.target }}
+
+      - name: Upload NSIS installer (${{ matrix.arch }})
+        uses: actions/upload-artifact@v4
+        with:
+          name: YDNote-for-Web-windows-${{ matrix.arch }}
+          path: |
+            src-tauri/target/${{ matrix.target }}/release/bundle/nsis/*-setup.exe
+          if-no-files-found: error

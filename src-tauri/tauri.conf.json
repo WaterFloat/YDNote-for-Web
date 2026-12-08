@@ -24,6 +24,14 @@
         "Resources/zh-Hans.lproj/InfoPlist.strings": "locales/zh-Hans/InfoPlist.strings",
         "Resources/en.lproj/InfoPlist.strings": "locales/en/InfoPlist.strings"
       }
+    },
+    "windows": {
+      "webviewInstallMode": { "type": "downloadBootstrapper" },
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": ["SimpChinese", "English"],
+        "displayLanguageSelector": true
+      }
     }
   }
 }

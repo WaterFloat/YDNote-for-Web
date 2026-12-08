@@ -252,23 +252,48 @@
 
   // ---------- 签到 API ----------
   function cstk() { return cookie('YNOTE_CSTK'); }
+  // 平台检测：客户端签到参数（device_type / keyfrom / _platform / _system）按实际平台给出，
+  // 服务端凭这些参数识别"这是桌面客户端"（见 docs/checkin-reverse-engineering.md §2.4）。
+  // 桌面三端（macOS/Windows/Linux）都复用同一份注入脚本，故用 UA/platform 探测。
+  // 只对 Windows / Linux 桌面做差异化；macOS、Android、HarmonyOS 与未知平台一律回退到
+  // **已验证**的 Mac 参数（macOS 实测签到成功），避免 Android/鸿蒙（UA 含 Linux 字样）
+  // 被误判成 Linux 桌面而改变签到行为。Windows/Linux 参数为按官方客户端约定推导
+  // （_platform=pc / linux），真机待验证，服务端若忽略差异则直接沿用 Mac 即可。
+  var YNOTE_PLATFORM = (function () {
+    var ua = navigator.userAgent || '';
+    var plat = navigator.platform || '';
+    var isAndroid = /Android/i.test(ua) || /Android/i.test(plat);
+    var isHarmony = /HarmonyOS|OpenHarmony|ArkWeb/i.test(ua) || /HarmonyOS/i.test(plat);
+    var isWin = /Windows/i.test(ua) || /^Win/i.test(plat);
+    var isLinux = (/Linux/i.test(ua) || /Linux/i.test(plat)) && !isAndroid && !isHarmony;
+    if (isWin) {
+      var m = ua.match(/Windows NT ([\d.]+)/);
+      return { dt: 'Windows', _platform: 'pc', _system: 'Windows', os: 'Windows_NT', os_ver: m ? m[1] : '10.0' };
+    }
+    if (isLinux) {
+      return { dt: 'Linux', _platform: 'linux', _system: 'Linux', os: 'Linux', os_ver: '' };
+    }
+    // 默认 macOS（已验证参数）；Android / HarmonyOS 未差异化，沿用 Mac 参数
+    return { dt: 'Mac', _platform: 'mac', _system: 'macOS', os: 'Darwin', os_ver: '23.0' };
+  })();
   async function getSignStatus() {
     var r = await fetch(
-      '/yws/mapi/user?method=getSignStatus&sev=j1&device_type=Mac&cstk=' + encodeURIComponent(cstk()),
+      '/yws/mapi/user?method=getSignStatus&sev=j1&device_type=' + YNOTE_PLATFORM.dt + '&cstk=' + encodeURIComponent(cstk()),
       { method: 'POST', credentials: 'include', body: '' }
     );
     return await r.json();
   }
   async function doCheckin() {
-    var simple = '/yws/mapi/user?method=checkin&sev=j1&device_type=Mac&cstk=' + encodeURIComponent(cstk());
+    var simple = '/yws/mapi/user?method=checkin&sev=j1&device_type=' + YNOTE_PLATFORM.dt + '&cstk=' + encodeURIComponent(cstk());
     var r = await fetch(simple, { method: 'POST', credentials: 'include', body: '' });
     var data = await r.json();
     if (data && data.success === 1) return data;
+    var dtl = YNOTE_PLATFORM.dt.toLowerCase();
     var p = new URLSearchParams({
       method: 'checkin', sev: 'j1', cstk: cstk(), requestId: uuid(),
-      product: 'YNOTE', device_type: 'mac', keyfrom: 'note.8.2.100.mac',
-      os: 'Darwin', os_ver: '23.0', vendor: 'website', vendornew: 'website',
-      ClientVer: '8.2.100', _appName: 'ynote', _platform: 'mac', _system: 'macOS'
+      product: 'YNOTE', device_type: dtl, keyfrom: 'note.8.2.100.' + dtl,
+      os: YNOTE_PLATFORM.os, os_ver: YNOTE_PLATFORM.os_ver, vendor: 'website', vendornew: 'website',
+      ClientVer: '8.2.100', _appName: 'ynote', _platform: YNOTE_PLATFORM._platform, _system: YNOTE_PLATFORM._system
     });
     var r2 = await fetch('/yws/mapi/user?' + p.toString(), { method: 'POST', credentials: 'include', body: '' });
     return await r2.json();
