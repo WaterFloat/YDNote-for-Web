@@ -57,6 +57,31 @@ jobs:
         with:
           targets: ${{ matrix.target }}
 
+      # GitHub windows-latest 的 VS2022 默认 C++ 工作负载不含 ARM64 构建工具，
+      # 导致 ilammy/msvc-dev-cmd 找不到 arm64 的 link.exe，cargo 回退到
+      # Git for Windows 的 /usr/bin/link.exe（Unix link 命令）→ 链接失败。
+      # 此处：缺则安装 Microsoft.VisualStudio.Component.VC.Tools.ARM64，并显式
+      # 设 CARGO_TARGET_AARCH64_PC_WINDOWS_MSVC_LINKER 指向 arm64 MSVC link.exe。
+      - name: Install ARM64 MSVC tools + set linker
+        if: matrix.arch == 'arm64'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $vswhere = 'C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe'
+          $vsPath = & $vswhere -latest -property installationPath
+          Write-Host "VS install path: $vsPath"
+          $armLink = Get-ChildItem "$vsPath\VC\Tools\MSVC\*\bin\Hostx64\arm64\link.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $armLink) {
+            Write-Host 'ARM64 MSVC build tools not found; installing Microsoft.VisualStudio.Component.VC.Tools.ARM64 ...'
+            $vsInstaller = 'C:\Program Files (x86)\Microsoft Visual Studio\Installer\vs_installer.exe'
+            & $vsInstaller modify --installPath $vsPath --add Microsoft.VisualStudio.Component.VC.Tools.ARM64 --quiet --norestart --nocache
+            if ($LASTEXITCODE -ne 0) { throw "vs_installer modify failed (exit $LASTEXITCODE)" }
+            $armLink = Get-ChildItem "$vsPath\VC\Tools\MSVC\*\bin\Hostx64\arm64\link.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+          }
+          if (-not $armLink) { throw 'ARM64 link.exe not found after install; check ARM64 build tools component' }
+          Write-Host "Using ARM64 link.exe: $($armLink.FullName)"
+          "CARGO_TARGET_AARCH64_PC_WINDOWS_MSVC_LINKER=$($armLink.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
       # 把对应架构的 MSVC 链接器注入 PATH，让 cargo 用正确的 link.exe/cl.exe。
       - name: MSVC developer environment (${{ matrix.arch }})
         uses: ilammy/msvc-dev-cmd@v1

@@ -1,7 +1,11 @@
 // Tauri 应用入口（桌面 + 移动 + 鸿蒙共用）。
 // 鸿蒙路线 A：通过 mobile_entry_point 宏生成 .so，由 ArkWeb 加载。
 
-use tauri::{utils::config::WebviewUrl, webview::WebviewWindowBuilder, Manager};
+use tauri::{utils::config::WebviewUrl, webview::WebviewWindowBuilder};
+// Manager 仅 macOS 用到（菜单栏托盘 show_main_window / set_activation_policy）；
+// Windows/Linux 不用，避免 unused_import 警告。
+#[cfg(target_os = "macos")]
+use tauri::Manager;
 
 const YOUDAO_URL: &str = "https://note.youdao.com/web/";
 
