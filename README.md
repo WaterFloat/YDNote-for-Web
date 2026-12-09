@@ -6,7 +6,7 @@
   <img alt="Tauri 2" src="https://img.shields.io/badge/Tauri-2.x-24C8DB?style=flat-square">
   <img alt="Rust" src="https://img.shields.io/badge/Rust-stable-000000?style=flat-square&logo=rust&logoColor=white">
   <img alt="Platforms" src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux%20%7C%20Android%20%7C%20HarmonyOS-4B5563?style=flat-square">
-  <img alt="Status" src="https://img.shields.io/badge/status-macOS%20verified-2EA043?style=flat-square">
+  <img alt="Status" src="https://img.shields.io/badge/status-macOS%20%26%20HarmonyOS%20verified-2EA043?style=flat-square">
 </p>
 
 <p align="center">
@@ -81,13 +81,16 @@ YDNote for Web 是一个基于 **Tauri 2** 的桌面套壳：Rust 创建原生�
 | 平台 | 渲染内核 | 状态 |
 |---|---|---|
 | macOS | WKWebView | ✅ 已跑通（Apple Silicon） |
-| Windows | WebView2 | 🚧 待验证 |
-| Linux | WebKitGTK | 🚧 待验证 |
+| Windows | WebView2 | 🚧 待真机验证（代码/配置就绪，含 CI） |
+| Linux | WebKitGTK 4.1 | 🚧 待真机验证（代码/配置/CI 就绪，含 deb + AppImage） |
 | Android | Android System WebView | 🚧 待验证 |
-| HarmonyOS | ArkWeb | 🧪 规划中 |
+| HarmonyOS | ArkWeb | ✅ 已真机验证（ArkTS 原生壳 + ArkWeb，完整交互通过） |
 
-> 目前只有 **macOS** 经过真机验证（登录、笔记列表、编辑器、签到、登录页改造）。
-> 其余 4 端已完成工程结构与部分配置，尚未完成构建和交互验证。
+> 目前 **macOS** 经过真机验证（登录、笔记列表、编辑器、签到、登录页改造）。
+> **HarmonyOS** 已完成真机验证：ArkTS + ArkWeb 原生壳在 HarmonyOS 平板上部署运行，ArkWeb 加载有道网页，登录、笔记列表、编辑器等完整交互均已跑通。
+> **Windows** 已完成打包配置（WebView2 + NSIS）、注入脚本平台感知与 CI 构建，产物生成与交互验证待真机完成（详见 [docs/windows-porting.md](docs/windows-porting.md)）。
+> **Linux** 已完成打包配置（WebKitGTK 4.1 + deb / AppImage）、本机打包脚本与 CI 构建；**本期不需要改任何 Rust 代码**（Linux 分支在 v6.7 已就位），真机构建与交互待验证（详见 [docs/linux-porting.md](docs/linux-porting.md)）。
+> 其余 1 端（Android）已完成工程结构与部分配置，尚未完成构建和交互验证。
 > 本项目不规划 iOS，也不发布应用商店版本。
 
 ## 架构
@@ -162,12 +165,21 @@ YDNote-for-Web/
 │   ├── capabilities/               # 桌面端权限
 │   ├── ohos/                       # 鸿蒙权限占位
 │   └── tauri.conf.json
+├── apps/harmony/                   # HarmonyOS 原生壳（ArkTS + ArkWeb）
+│   ├── entry/src/main/ets/entryability/EntryAbility.ets   # 窗口模式判定 + 卡片式窗口
+│   ├── entry/src/main/ets/pages/Index.ets                 # ArkWeb 承载 + 注入脚本
+│   ├── entry/src/main/resources/rawfile/inject/signin-panel.js  # 与桌面共用的增强脚本
+│   └── build-profile.json5         # 签名配置
 ├── app/                            # Vite + TS 渲染层（Stage 0 PoC 壳，当前运行时未使用）
 ├── docs/                           # 逆向、方案与 PoC 记录
 │   ├── assets/banner.svg
+│   ├── windows-porting.md          # Windows 版开发记录（WebView2 + NSIS + CI）
+│   ├── linux-porting.md            # Linux 版开发记录（WebKitGTK 4.1 + deb/AppImage + CI）
 │   └── poc/                        # macOS PoC / 签到集成记录
-├── scripts/                        # macOS 本机构建脚本
-├── PLAN.md                         # 完整技术方案与决策记录（v6.4）
+├── scripts/                        # 构建脚本（含 build-windows.ps1、build-linux.sh、build-linux-multi.sh、assemble-linux-multi.py、build-harmony.sh、deveco.sh）
+├── .github/workflows/windows.yml   # Windows CI 构建（NSIS 安装包）
+├── .github/workflows/linux.yml     # Linux CI 构建（deb + AppImage）
+├── PLAN.md                         # 完整技术方案与决策记录（v6.8）
 └── README.md
 ```
 
@@ -177,10 +189,94 @@ YDNote-for-Web/
 |---|---|
 | [PLAN.md](PLAN.md) | 总体方案、平台路线、风险与变更记录 |
 | [docs/project-structure.md](docs/project-structure.md) | 目录结构与文件职责 |
+| [docs/windows-porting.md](docs/windows-porting.md) | Windows 版开发记录（WebView2 + NSIS + CI） |
+| [docs/linux-porting.md](docs/linux-porting.md) | Linux 版开发记录（WebKitGTK 4.1 + deb/AppImage + CI） |
+| [docs/harmony-porting.md](docs/harmony-porting.md) | HarmonyOS 原生壳开发记录（ArkTS + ArkWeb） |
 | [docs/poc/macos-desktop.md](docs/poc/macos-desktop.md) | macOS 桌面 PoC 记录 |
 | [docs/poc/checkin-integration-plan.md](docs/poc/checkin-integration-plan.md) | 签到 + 空间状态集成方案 |
 | [docs/browser-requirements.md](docs/browser-requirements.md) | 有道网页版的浏览器 / 内核要求 |
 | [docs/tauri-revisit.md](docs/tauri-revisit.md) | Tauri 重新评估与最终路线 |
+
+## HarmonyOS 版
+
+HarmonyOS 版采用 **ArkTS + ArkWeb 原生壳**（不依赖 Tauri `feat/open-harmony` 分支），工程位于 [`apps/harmony/`](apps/harmony/)。**已在 HarmonyOS 平板真机验证通过**（登录、笔记列表、编辑器等完整交互）。
+
+- **渲染**：ArkWeb（Chromium 内核，系统提供）承载 `https://note.youdao.com/web/`。
+- **增强**：通过 `javaScriptOnDocumentStart` 注入与桌面端**同一份** `signin-panel.js`（签到 / 界面精简 / 登录页改造 / Markdown 预览锁定）。
+- **登录形态**：按窗口模式自适应——2in1 / Pad 自由多窗等**窗口式**用卡片式登录（窗口缩到卡片尺寸并居中）；手机 / 折叠屏 / Pad 全屏用默认网页登录。
+- **站外链接**：`onLoadIntercept` 拦截主框架导航，非有道域拉起系统默认浏览器。
+
+**构建**（需 DevEco Studio 已生成匹配 `com.dudu.ydnote` 的签名材料）：
+
+```bash
+scripts/build-harmony.sh              # 签名构建
+scripts/build-harmony.sh --unsigned   # 无签名构建
+```
+
+产物：`apps/harmony/entry/build/default/outputs/default/entry-default-signed.hap`。
+详细开发记录见 [docs/harmony-porting.md](docs/harmony-porting.md)。
+
+## Windows 版
+
+Windows 版仍走 **Tauri 2 原生壳**（系统 WebView2，无需 Electron），与 macOS 共用同一份 `src-tauri/` 工程与 `signin-panel.js` 注入脚本。
+
+- **渲染**：WebView2（Evergreen，Chromium，系统提供）承载 `https://note.youdao.com/web/`；未装运行时由 NSIS 安装包 `downloadBootstrapper` 自动下载。
+- **打包**：NSIS 安装包（当前用户安装，中英双语），`bundle.windows` 已在 `src-tauri/tauri.conf.json` 配置；按架构各出一个（x86 / x64 / arm64）。
+- **签到参数**：注入脚本按运行平台自动切换 `device_type/_platform/_system`（Windows/macOS/Linux），macOS 行为不变。
+- **构建**：Windows 本机用 `scripts/build-windows.ps1`（`-Arch x86|x64|arm64`），或推送后由 `.github/workflows/windows.yml` 矩阵在 GitHub 上构建并产出三个架构的安装包。
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\build-windows.ps1 -Arch x64
+```
+
+产物：`src-tauri\target\<triple>\release\bundle\nsis\YDNote-for-Web_1.0.0_<arch>-setup.exe`。
+> MSI / NSIS 均为单平台安装包，一个文件不能内置多套原生二进制；本方案按架构分发（x86 / x64 / arm64 各一）。
+> 若接受恒以 32 位运行，单个 x86 安装包即可装遍 x86 / x64 / ARM64（WOW64 / x86 模拟）。
+详细开发记录见 [docs/windows-porting.md](docs/windows-porting.md)。
+
+## Linux 版
+
+Linux 版同样走 **Tauri 2 原生壳**（系统 **WebKitGTK 4.1**，不捆绑 Chromium），与 macOS / Windows
+共用同一份 `src-tauri/` 工程与 `signin-panel.js` 注入脚本。**本期不需要修改任何 Rust 代码**——
+Linux 相关的窗口尺寸常量、托盘开关与注入脚本平台探测在 v6.7 已就位。
+
+- **渲染**：系统 WebKitGTK 4.1（WebKit 系，与 macOS WKWebView 同源）承载 `https://note.youdao.com/web/`。
+- **打包**：`deb`（Debian / Ubuntu / Deepin / UOS）+ `AppImage`（免安装、跨发行版通用）；
+  **不做 rpm**（Fedora / Arch 等非 deb 系用 AppImage 覆盖）。
+  `bundle.linux` 已在 `src-tauri/tauri.conf.json` 配置（deb 依赖由 `dpkg-shlibdeps` 按真实动态库自动生成）。
+- **签到参数**：沿用 v6.7 的注入脚本平台感知，Linux 桌面自动走 `device_type=Linux` / `_platform=linux`
+  （服务端若拒绝可回退 Mac 参数）。
+- **构建**：Linux 本机用 `scripts/build-linux.sh`（含系统依赖预检），或推送后由
+  `.github/workflows/linux.yml` 在 GitHub 上构建 deb + AppImage。
+
+```bash
+scripts/build-linux.sh                       # x64，出 deb + AppImage
+scripts/build-linux.sh -Arch arm64           # arm64
+scripts/build-linux.sh -Bundles appimage     # 只出 AppImage
+```
+
+产物：`src-tauri/target/<triple>/release/bundle/{deb,appimage}/`。
+
+> [!IMPORTANT]
+> **最低版本门槛：需要 WebKitGTK 4.1（libsoup3 版）**。Ubuntu 24.04+ / Debian 13+ / Fedora 40+ 可用；
+> **Ubuntu 22.04 / Debian 12 只有 4.0，无法构建也运行不了产物**。构建依赖见
+> [docs/linux-porting.md](docs/linux-porting.md) §四.1。
+
+**多架构**：Linux 的 ELF 是单架构的（没有 macOS Universal 那样的通用二进制，也没有 Windows
+式的 x86→ARM 模拟），所以**一个原生二进制无法同时跑 x86_64 和 aarch64**。本项目提供两种分发：
+
+1. **按架构单包**（`x86_64` / `aarch64` 各一个 deb + AppImage）——最稳，各跑各的架构。
+2. **混合架构包**（`scripts/build-linux-multi.sh`）——**一个 deb + 一个 AppImage 内嵌双架构可执行文件**，
+   入口是**架构无关的 shell 启动器**，运行时按 `uname -m` 选择对应架构执行：
+
+   ```bash
+   scripts/build-linux-multi.sh --build   # 先构建 x64 + arm64，再组装混合包
+   ```
+
+   - 混合 deb：`Architecture: all`，装 `/usr/bin/ydnote-for-web`（shell 启动器）+ `/usr/lib/ydnote-for-web/{x86_64,aarch64}/ydnote-for-web`（双架构二进制），`Conflicts/Replaces` 按架构单包。
+   - 混合 AppImage：`[shell 脚本头部] + [tar.gz 数据段]`——头部由系统原生 `/bin/sh` 解析（任意架构可跑），数据段内含各架构**原始二进制**（`bin/ydnote.x86_64` / `bin/ydnote.aarch64`）；运行时按 `uname -m` 提取对应二进制到缓存并 `exec`（只物化一次），首次运行顺带安装 `.desktop` 桌面菜单项，支持 `--install` / `--uninstall`。**它**不是** FUSE 型标准 AppImage**（标准 AppImage 的 runtime 是单架构 ELF，无法跨架构）。
+
+详细开发记录见 [docs/linux-porting.md](docs/linux-porting.md)。
 
 ## 路线图
 
@@ -190,10 +286,12 @@ YDNote-for-Web/
 - [x] Markdown 默认预览
 - [x] 登录页白卡片 + 第三方登录独立窗口
 - [x] 启动、菜单、登录页无闪烁
-- [ ] Windows（WebView2）PoC
-- [ ] Linux（WebKitGTK）PoC
+- [x] HarmonyOS（ArkTS + ArkWeb 原生壳）开发，构建出签名 HAP
+- [x] Linux（WebKitGTK 4.1）打包配置 + 构建脚本 + CI（deb / AppImage，代码零改动）
+- [ ] Linux（WebKitGTK）真机验证：配置/CI 就绪，产物生成与交互待完成
+- [ ] Windows（WebView2）PoC：配置/CI 就绪，真机验证待完成
 - [ ] Android（System WebView）PoC
-- [ ] HarmonyOS（Tauri `feat/open-harmony`）PoC
+- [x] HarmonyOS 真机部署与交互验证
 - [ ] 站外链接改用系统默认浏览器打开
 - [ ] 多平台 CI 构建与签名发布
 
