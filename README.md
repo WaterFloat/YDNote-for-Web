@@ -229,7 +229,7 @@ Windows 版仍走 **Tauri 2 原生壳**（系统 WebView2，无需 Electron）�
 powershell -ExecutionPolicy Bypass -File scripts\build-windows.ps1 -Arch x64
 ```
 
-产物：`src-tauri\target\<triple>\release\bundle\nsis\YDNote-for-Web_1.0.0_<arch>-setup.exe`。
+产物：`src-tauri\target\<triple>\release\bundle\nsis\YDNote-for-Web_1.0.1_<arch>-setup.exe`。
 > MSI / NSIS 均为单平台安装包，一个文件不能内置多套原生二进制；本方案按架构分发（x86 / x64 / arm64 各一）。
 > 若接受恒以 32 位运行，单个 x86 安装包即可装遍 x86 / x64 / ARM64（WOW64 / x86 模拟）。
 详细开发记录见 [docs/windows-porting.md](docs/windows-porting.md)。

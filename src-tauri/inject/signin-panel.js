@@ -142,6 +142,10 @@
   // 注意：只在 card 档、且值非 0 时写回，不 preventDefault 任何 touchmove，
   // 因此易盾滑块的横向拖动（动的是元素 transform）不受影响。
   (function lockCardScroll() {
+    // 守卫：本逻辑只服务登录页卡片（修 1024−451 横向滚动）。桌面端 data-ynote-mode
+    // 恒为 card 且脚本每个文档都执行，若不限定路径，rAF 会在主界面 /web/ 也每帧
+    // 强制 scroll=0，可能顶回文档级滚动。非登录页直接不启动循环。
+    if (location.href.indexOf('/signIn') === -1) return;
     try {
       function isCard() {
         return document.documentElement.getAttribute('data-ynote-mode') === 'card';
