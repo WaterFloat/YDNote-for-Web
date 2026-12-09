@@ -32,6 +32,15 @@
         "languages": ["SimpChinese", "English"],
         "displayLanguageSelector": true
       }
+    },
+    "linux": {
+      "deb": {
+        "section": "network",
+        "priority": "optional"
+      },
+      "appimage": {
+        "bundleMediaFramework": false
+      }
     }
   }
 }

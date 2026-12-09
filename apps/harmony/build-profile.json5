@@ -1,0 +1,59 @@
+{
+  "app": {
+    // 签名材料（.p7b）绑定特定 bundleName。本工程 bundleName 为 com.dudu.ydnote，
+    // 首次签名构建前需用 DevEco Studio 生成匹配材料（File > Project Structure > Signing Configs），
+    // 会自动写回此处的 material 路径与密码。当前 material 为示例（com.dudu.monitor），仅用于验证签名链路。
+    "signingConfigs": [
+      {
+        "name": "default",
+        "type": "HarmonyOS",
+        "material": {
+          "certpath": "/Users/goutengjiao/.ohos/config/default_harmony_01CiTVhjOgOIUHifwkmkjWqgjcMuf95aC8xdlz3_tYI=.cer",
+          "keyAlias": "debugKey",
+          "keyPassword": "0000001AAE1AEA43AEC19BE39E68458DA223EA62F95D6F65EE385FDEE29A953BD3880601E6774518B79C",
+          "profile": "/Users/goutengjiao/.ohos/config/default_harmony_01CiTVhjOgOIUHifwkmkjWqgjcMuf95aC8xdlz3_tYI=.p7b",
+          "signAlg": "SHA256withECDSA",
+          "storeFile": "/Users/goutengjiao/.ohos/config/default_harmony_01CiTVhjOgOIUHifwkmkjWqgjcMuf95aC8xdlz3_tYI=.p12",
+          "storePassword": "0000001A981A02F65CA057EC881D15B8E96168BF1881445D98FD26053069E2F3C91804F397F0CACCB681"
+        }
+      }
+    ],
+    "products": [
+      {
+        "name": "default",
+        "signingConfig": "default",
+        "compatibleSdkVersion": "6.1.0(23)",
+        "runtimeOS": "HarmonyOS",
+        "buildOption": {
+          "strictMode": {
+            "caseSensitiveCheck": true,
+            "useNormalizedOHMUrl": true
+          }
+        },
+        "targetSdkVersion": ""
+      }
+    ],
+    "buildModeSet": [
+      {
+        "name": "debug"
+      },
+      {
+        "name": "release"
+      }
+    ]
+  },
+  "modules": [
+    {
+      "name": "entry",
+      "srcPath": "./entry",
+      "targets": [
+        {
+          "name": "default",
+          "applyToProducts": [
+            "default"
+          ]
+        }
+      ]
+    }
+  ]
+}

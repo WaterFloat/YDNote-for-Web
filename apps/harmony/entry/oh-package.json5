@@ -1,0 +1,9 @@
+{
+  "name": "entry",
+  "version": "1.0.0",
+  "description": "有道云笔记网页套壳（ArkTS + ArkWeb 原生壳）",
+  "main": "",
+  "author": "",
+  "license": "",
+  "dependencies": {}
+}

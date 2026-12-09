@@ -1,0 +1,84 @@
+# Linux 版 CI 构建（deb + AppImage）。
+# 在 GitHub 托管的 ubuntu-latest runner 上编译 Rust + 渲染层，产出：
+#   - *.deb      （Debian / Ubuntu / Deepin / UOS 等 deb 系）
+#   - *.AppImage （免安装、跨发行版通用：Fedora / Arch 等）
+#
+# 说明：
+# - Tauri 2 在 Linux 使用系统 WebKitGTK 4.1（libsoup3 版）承载 note.youdao.com/web/。
+#   本仓库锁定 webkit2gtk-sys 3.1，故构建机必须安装 libwebkit2gtk-4.1-dev；
+#   Debian 12 / Ubuntu 22.04 只有 4.0，无法构建，也运行不了产物。
+# - 架构：本 workflow 只做 x86_64（runner 原生，稳定）。aarch64 需交叉工具链
+#   （zig / cargo-zigbuild 或 aarch64 runner），本地用 scripts/build-linux.sh -Arch arm64。
+# - 产物只有 deb + AppImage：**本项目不产出 rpm**——非 deb 系发行版（Fedora / Arch 等）用
+#   AppImage 覆盖，省掉 rpm 工具链与维护面。
+#
+# 触发：main 分支 push / PR / 手动 dispatch / 版本 tag。
+name: Linux Build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # 渲染层依赖（Vite + Tauri CLI）。--no-install-recommends 加快安装。
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential curl wget file pkg-config \
+            libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
+            librsvg2.0-common libssl-dev appstream
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.12.3
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: linux-x86_64
+
+      - name: Install frontend dependencies
+        run: pnpm install
+
+      - name: Build deb + AppImage
+        run: pnpm exec tauri build --bundles deb,appimage
+
+      - name: Inspect artifacts
+        run: |
+          echo "==> 产物清单"
+          find src-tauri/target/release/bundle -type f \
+            \( -name '*.deb' -o -name '*.AppImage' \) -printf '    %p  %s bytes\n' | sort
+          echo "==> 二进制校验"
+          file src-tauri/target/release/bundle/*/*.deb src-tauri/target/release/bundle/*/*.AppImage || true
+          echo "==> deb 元数据"
+          for d in src-tauri/target/release/bundle/deb/*.deb; do dpkg-deb --info "$d"; done
+          echo "==> AppImage 架构"
+          for a in src-tauri/target/release/bundle/appimage/*.AppImage; do file "$a"; done
+
+      - name: Upload deb + AppImage
+        uses: actions/upload-artifact@v4
+        with:
+          name: YDNote-for-Web-linux-x86_64
+          path: |
+            src-tauri/target/release/bundle/deb/*.deb
+            src-tauri/target/release/bundle/appimage/*.AppImage
+          if-no-files-found: error

@@ -13,26 +13,117 @@
 (function () {
   'use strict';
 
-  // ---------- 登录页外围元素：尽早用 CSS 隐藏，避免 DOM 渲染闪现 ----------
+  // ---------- 登录形态：初始模式 + 运行时切换 ----------
+  // 初始模式由壳层注入的 __YNOTE_CARD_LOGIN__ 决定（默认 true，桌面端恒卡片）。
+  // 鸿蒙自由多窗切全屏时，壳层调用 window.__ynoteSetLoginMode('official') 原地切换，
+  // 不重载页面：只翻 <html data-ynote-mode> 属性，两套 CSS 规则立即互换生效。
+  // 所有运行时判断一律读当前属性，绝不使用初始常量，否则切换后仍按旧模式处理。
+  var initialMode = (typeof window.__YNOTE_CARD_LOGIN__ === 'boolean' && !window.__YNOTE_CARD_LOGIN__)
+    ? 'official' : 'card';
+  function currentMode() {
+    try {
+      var root = document.documentElement;
+      var v = root && root.getAttribute('data-ynote-mode');
+      if (v === 'card' || v === 'official') return v;
+    } catch (e) {}
+    return initialMode;
+  }
+  function isCard() { return currentMode() === 'card'; }
+  try {
+    document.documentElement.setAttribute('data-ynote-mode', initialMode);
+    // 壳层可能在页面尚未加载完时就切了窗口模式：切换脚本会先写 pending，
+    // 这里在文档启动时读取并应用，避免切换丢失。
+    var pending = window.__YNOTE_PENDING_MODE__;
+    if (pending === 'card' || pending === 'official') {
+      document.documentElement.setAttribute('data-ynote-mode', pending);
+    }
+    console.info('[ydnote-inject] initialMode=' + initialMode + ' pending=' + pending);
+  } catch (e) {}
+
+  // 对外暴露：壳层通过 runJavaScript 调用，纯属性翻转，幂等无残留。
+  // 标题：卡片档清空（桌面 Overlay 标题栏不显示文字），官方档恢复官方标题。
+  var ORIGINAL_TITLE = '';
+  try { ORIGINAL_TITLE = document.title || ''; } catch (e) {}
+  window.__ynoteSetLoginMode = function (mode) {
+    if (mode !== 'card' && mode !== 'official') return false;
+    try { document.documentElement.setAttribute('data-ynote-mode', mode); } catch (e) {}
+    try {
+      if (location.href.indexOf('/signIn') !== -1) {
+        document.title = (mode === 'card') ? '' : ORIGINAL_TITLE;
+      }
+    } catch (e) {}
+    try { console.info('[ydnote-inject] login mode -> ' + mode); } catch (e) {}
+    return true;
+  };
+  window.__ynoteGetLoginMode = currentMode;
+
+  // ---------- 登录页外围元素：尽早注入双套 CSS，靠属性选择器切换 ----------
   // initialization_script 在文档创建时、任何 DOM 节点出现之前执行。
-  // 这里先注入 <style>，CSS 规则对随后插入的 .bg/.hd/.ft 立即生效，
-  // 不会出现「先显示完整网页再被 JS 隐藏」的闪现。
+  // 两套规则同时注入：<html data-ynote-mode="card"> 命中卡片档，
+  // <html data-ynote-mode="official"> 命中官方档。切换只改属性，CSS 立即生效，不闪现。
   // 只在登录页注入：initialization_script 在每次文档创建时执行，
-  // 此刻 location.href 已是目标页 URL。登录页直接无条件隐藏外围（CSS 先于 DOM 生效），
-  // 主界面 /web/ 不注入，不影响正常页面。
+  // 此刻 location.href 已是目标页 URL；主界面 /web/ 不注入。
   (function earlyLoginCss() {
     try {
       var href = location.href || '';
       if (href.indexOf('/signIn') === -1) return; // 非登录页，不注入
-      var css = ''
-        + 'html,body{background:transparent !important;overflow:hidden !important;margin:0 !important;padding:0 !important;width:100% !important;height:100% !important;}'
-        + '.bg,.hd,.ft{display:none !important;}'
+      // 两档共同点：隐藏顶部导航（.hd）、版权区（.ft）。
+      var css = '.hd,.ft{display:none !important;}'
+        // ===== 卡片档：窗口本身就是卡片尺寸，body 透明、卡片贴窗口 =====
+        + 'html[data-ynote-mode="card"],html[data-ynote-mode="card"] body{'
+        + 'background:transparent !important;overflow:hidden !important;margin:0 !important;'
+        + 'padding:0 !important;width:100% !important;height:100% !important;'
+        // 官网 body{min-width:1024px} 把布局宽度撑到 1024px，可视视口仅 451vp，
+        // 多出的 573px 让页面能横向滚动（实测用户手指一滑卡片左移、右侧留白）。
+        // 强制归零 min-width/width，从根源消除横向滚动空间（不影响登录功能与验证码）。
+        + 'min-width:0 !important;max-width:100% !important;}'
+        + 'html[data-ynote-mode="card"] body{position:fixed !important;left:0 !important;'
+        + 'top:0 !important;}'
+        + 'html[data-ynote-mode="card"] .bg,html[data-ynote-mode="card"] .login-top{display:none !important;}'
         // 官方 CSS 有 .bd .login-main{margin-top:60px/30px !important}，需同等或更高特异性覆盖
-        + 'body .bd .login-main,body .login-main{margin:0 !important;margin-top:0 !important;}'
-        + 'body .bd{padding:0 !important;margin:0 !important;height:100% !important;display:block !important;}';
-
-      // 登录页完整隐藏：.login-main 是白卡片，其余外围元素全隐藏
-      css += '.login-top{display:none !important;}';
+        + 'html[data-ynote-mode="card"] body .bd .login-main,'
+        + 'html[data-ynote-mode="card"] body .login-main{margin:0 !important;margin-top:0 !important;}'
+        + 'html[data-ynote-mode="card"] body .bd{padding:0 !important;margin:0 !important;'
+        + 'height:100% !important;display:block !important;}'
+        // .bd 是官网的页面主体容器，自身带白底、宽 451px、高 100%。
+        // 卡片等比缩到 386vp 后，这层白底仍是 451vp 满宽，二维码角标就飘在白底中间、
+        // 不再贴卡片角（2026-12-08 像素实测：白区 966px、卡片 966px 边缘对不上角标位置）。
+        // 但只能在「确实缩过」时置透明：窗口态卡片 780px < 视口 808px，底部 28px 原本由 .bd
+        // 白底补齐，一旦透明就会在窗口底边漏出云色条。故用 data-ynote-fit 属性做开关，
+        // 由 fitCardScale() 在 s<1 时置 scaled、s=1 时移除，两态互不干扰。
+        + 'html[data-ynote-mode="card"][data-ynote-fit="scaled"] body .bd'
+        + '{background:transparent !important;}'
+        // 二维码角标：官网 top:4px/right:4px 让三角尖角正好贴卡片右上角，
+        // 但自由多窗窗口右上角是系统圆角（半径约 15-19vp），把尖角裁掉半截。
+        // 卡片档整体内移，让 54vp 三角完全避开圆角区（实测左右各留 ~18vp 即完整）。
+        + 'html[data-ynote-mode="card"] .bd .login-main .login-type-switch'
+        + '{top:18px !important;right:18px !important;}'
+        // 注入 logo 只在卡片档显示；官方 logo（搬进卡片后）只在官方档显示
+        + 'html[data-ynote-mode="card"] .ynote-official-logo{display:none !important;}'
+        + 'html[data-ynote-mode="official"] .ynote-login-logo-wrap{display:none !important;}'
+        // ===== 官方档：保留蓝云背景，卡片钉在视口正中，高度交给内容自适应 =====
+        + 'html[data-ynote-mode="official"],html[data-ynote-mode="official"] body{overflow:hidden !important;}'
+        + 'html[data-ynote-mode="official"] body .bd .login-main,'
+        + 'html[data-ynote-mode="official"] body .login-main{position:fixed !important;'
+        + 'left:50% !important;top:50% !important;transform:translate(-50%,-50%) !important;'
+        + 'margin:0 !important;height:auto !important;}'
+        // 卡片档：卡片增高以容纳顶部 logo（官方 CSS 固定 height:620px，需覆盖）
+        + 'html[data-ynote-mode="card"] body .bd .login-main,'
+        + 'html[data-ynote-mode="card"] body .login-main{height:780px !important;margin:0 !important;}'
+        // 注入 logo 容器：卡片档占独立布局高度，官方档绝对定位叠进卡片顶部留白
+        + 'html[data-ynote-mode="card"] .ynote-login-logo-wrap{width:100%;box-sizing:border-box;'
+        + 'height:150px;display:flex;flex-direction:column;align-items:center;'
+        + 'justify-content:center;-webkit-user-select:none;user-select:none;}'
+        + 'html[data-ynote-mode="official"] .ynote-login-logo-wrap{position:absolute;left:0;right:0;'
+        + 'top:12px;display:flex;flex-direction:column;align-items:center;'
+        + 'pointer-events:none;-webkit-user-select:none;user-select:none;}'
+        // 表单首行紧贴 logo 容器下端（仅卡片档）
+        + 'html[data-ynote-mode="card"] .ynote-login-logo-wrap + *{margin-top:0 !important;}'
+        + '.ynote-login-logo{display:flex;flex-direction:column;align-items:center;'
+        + '-webkit-user-select:none;user-select:none;}'
+        + 'html[data-ynote-mode="card"] .ynote-login-logo{transform:translateY(45px);}'
+        + 'html[data-ynote-mode="official"] .ynote-login-logo{transform:scale(0.78);'
+        + 'transform-origin:top center;}';
 
       // 上面 CSS 一解析即生效，杜绝「先完整显示再隐藏」的闪现。
       var style = document.createElement('style');
@@ -41,6 +132,161 @@
       style.appendChild(txt);
       (document.head || document.documentElement).appendChild(style);
     } catch (e) {}
+  })();
+
+  // ---------- 卡片档：锁住网页自身滚动，禁止页面内容被手指拖动 ----------
+  // 根因：官网 body{min-width:1024px} 令布局宽度 1024px > 可视视口 451vp，
+  // 多出的宽度让 ArkWeb 允许横向滚动；用户一滑，卡片左移、右侧留白（2026-12-08 截图实测）。
+  // CSS 已用 min-width:0 + position:fixed 消除滚动空间；这里再加滚动归零兜底，
+  // 兼容 ArkWeb compositor 层触摸滚动不触发 scroll 事件的情况。
+  // 注意：只在 card 档、且值非 0 时写回，不 preventDefault 任何 touchmove，
+  // 因此易盾滑块的横向拖动（动的是元素 transform）不受影响。
+  (function lockCardScroll() {
+    try {
+      function isCard() {
+        return document.documentElement.getAttribute('data-ynote-mode') === 'card';
+      }
+      function zeroScroll() {
+        try {
+          if (!isCard()) return;
+          var de = document.documentElement;
+          if (de && (de.scrollLeft || de.scrollTop)) {
+            de.scrollLeft = 0;
+            de.scrollTop = 0;
+          }
+          if (document.body && (document.body.scrollLeft || document.body.scrollTop)) {
+            document.body.scrollLeft = 0;
+            document.body.scrollTop = 0;
+          }
+          if (window.scrollX || window.scrollY) window.scrollTo(0, 0);
+        } catch (e) {}
+      }
+      window.addEventListener('scroll', zeroScroll, true);
+      window.addEventListener('touchmove', zeroScroll, { passive: true });
+      // rAF 循环兜底：compositor 层滚动不触发事件时仍能被拉回
+      (function tick() {
+        zeroScroll();
+        requestAnimationFrame(tick);
+      })();
+    } catch (e) {}
+  })();
+
+  // ---------- 卡片档：视口比卡片矮时，网页内部等比缩放整张卡片 ----------
+  // 场景：全屏态内容区高 669vp < 卡片 780px，卡片顶出屏幕，右上角二维码角标被裁（2026-12-08 截图）。
+  // 两条错路都试过并排除：
+  //   ① ArkUI 的 Web 组件 .scale()：实测只缩渲染外框，网页内容仍原尺寸并被裁（logo 只剩右半）；
+  //   ② 只改 Web 外框高度：卡片顶部回来了，但底部协议行又被裁（780px 没变）。
+  // 正解：对 .login-main 施加 CSS transform: scale()。这是 DOM 真缩放，
+  // 绝对定位的二维码角标作为子节点一起缩，边界不再溢出屏幕。
+  // 只用「缩」不用「放大/补位移」：窗口态视口 808 > 卡片 780，s 恒为 1、transform 清空，
+  // 窗口态零回归；若在这里做垂直居中，窗口态反而会把卡片顶出底部（实测推演）。
+  (function fitCardScale() {
+    // 兜底值：仅在 DOM 尚未布局（offsetHeight=0）或取不到 computed style 时使用，
+    // 正常路径一律运行时读实测值，避免「CSS 里改 780、JS 里忘了改」的双写问题。
+    var FALLBACK_CARD_H = 780;  // 与上方 CSS 的 height:780px 一致
+    var FALLBACK_SLACK = 18;    // 与上方 CSS 的角标 top:18px 一致
+    var MIN_SCALE = 0.5;        // 下限保护：极扁窗口也不至于缩到点不中
+    var el = null;
+    var lastH = -1;
+    var lastS = -1;
+    var tries = 0;
+
+    // 卡片实测高度与顶部内边距：
+    // - 用 offsetHeight 而非 getBoundingClientRect().height：后者会被本函数施加的
+    //   transform 缩放污染，越缩越小；offsetHeight 是布局盒高度，不受 transform 影响。
+    // - 容忍带取 paddingTop：卡片顶部内边距正好等于二维码角标的 top 偏移，
+    //   裁掉 ≤paddingTop 只吃掉卡片自身留白，视觉无损，因此这个区间的溢出不必缩放。
+    function metrics(node) {
+      var h = node.offsetHeight || 0;
+      if (!(h > 0)) h = FALLBACK_CARD_H;
+      var slack = FALLBACK_SLACK;
+      try {
+        var pt = parseFloat(getComputedStyle(node).paddingTop);
+        if (pt > 0 && pt < 80) slack = pt;
+      } catch (e) {}
+      return { cardH: h, slack: slack };
+    }
+
+    // 可用高度以「壳层告知的内容区高度」为准，缺失时才退回 window.innerHeight。
+    // 为什么不能直接用 innerHeight：软键盘弹出时 ArkWeb 会自行把网页视口压矮
+    // （实测 670 → 372，2026-12-08 截图），但此时壳层内容区并未变化、Web 组件高度也没变。
+    // 若跟着 innerHeight 走，整张卡片会被压到下限比例（实测 scale=0.5，登录页缩成一小坨）。
+    // 壳层在 onAreaChange / 页面加载完成时通过 __ynoteSetViewH(vp) 注入，天然免疫键盘。
+    function curH() {
+      var v = window.__YNOTE_VIEW_H__;
+      if (typeof v === 'number' && v > 0) return v;
+      return window.innerHeight || 0;
+    }
+    window.__ynoteSetViewH = function (h) {
+      if (typeof h !== 'number' || !(h > 0)) return false;
+      window.__YNOTE_VIEW_H__ = h;
+      lastH = -1;
+      apply();
+      return true;
+    };
+
+    function apply() {
+      try {
+        if (!el || !el.isConnected) el = document.querySelector('.login-main');
+        if (!el) return;
+        // 官方档由 CSS 自己 transform:translate(-50%,-50%) 定位，清掉内联避免互相覆盖
+        if (document.documentElement.getAttribute('data-ynote-mode') !== 'card') {
+          if (el.style.transform) { el.style.transform = ''; lastS = -1; }
+          document.documentElement.removeAttribute('data-ynote-fit');
+          return;
+        }
+        var h = curH();
+        if (!h) return;
+        var m = metrics(el);
+        var s = 1;
+        if (h < m.cardH - m.slack) {
+          s = h / m.cardH;
+          if (s < MIN_SCALE) s = MIN_SCALE;
+          s = Math.round(s * 1000) / 1000;
+          // 缩不到 1% 就当不缩：这种量级肉眼看不见，缩了反而会在卡片两侧各漏出
+          // 不到 1vp 的云边（实测窗口态视口与卡片高只差舍入误差）。
+          if (s >= 0.99) s = 1;
+        }
+        if (s === lastS) return;
+        if (s >= 1) {
+          el.style.transform = '';
+          // 未缩放：还原 .bd 白底（窗口态靠它补齐卡片下方的 28px）
+          document.documentElement.removeAttribute('data-ynote-fit');
+        } else {
+          el.style.transformOrigin = 'top center';
+          el.style.transform = 'scale(' + s + ')';
+          // 已缩放：让 .bd 透明，云背景直抵卡片边缘，二维码角标回到卡片角上
+          document.documentElement.setAttribute('data-ynote-fit', 'scaled');
+        }
+        lastS = s;
+        tries = 0;
+        console.info('[ydnote-inject] cardFit scale=' + s + ' h=' + h
+          + ' cardH=' + m.cardH + ' slack=' + m.slack
+          + ' src=' + (window.__YNOTE_VIEW_H__ > 0 ? 'shell' : 'innerHeight'));
+      } catch (e) {}
+    }
+
+    // rAF 轮询可用高度：ArkWeb 在组件尺寸变化时不一定派发 resize，每帧只读一个属性，
+    // 代价可忽略（与 lockCardScroll 的每帧读法同量级）。读 curH() 而非 innerHeight，
+    // 软键盘引起的视口变化因此不会触发重算。
+    // 另加一条自愈：首次成功应用前（lastS 仍为 -1）持续重试，最多 600 帧（≈10s）。
+    // 否则「卡片元素晚于本脚本出现」或「首次 offsetHeight 还是 0」会让缩放永远不生效。
+    function tick() {
+      try {
+        var h = curH();
+        if (h !== lastH) { lastH = h; apply(); }
+        else if (lastS === -1 && tries < 600) { tries++; apply(); }
+      } catch (e) {}
+      requestAnimationFrame(tick);
+    }
+
+    window.addEventListener('resize', function () { lastH = -1; apply(); });
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', apply);
+    } else {
+      apply();
+    }
+    requestAnimationFrame(tick);
   })();
 
   // ---------- 强制 MD 文件恒为「预览模式」----------
@@ -502,7 +748,6 @@
   //   .bd > .login-main（白卡片，含手机号/邮箱/二维码/第三方/注册全部功能，保留）
   // 隐藏外围三层 + body 透明，配合 Rust 透明窗口 + on_page_load 缩窗，
   // 让标题栏正好贴合白卡片；卡片内部 DOM 一个都不动，功能完整保留。
-  var LOGIN_HIDDEN_FLAG = '__ynoteLoginHidden';
 
   // 官方 logo 图标 SVG（从登录页 .bg-logo 提取的前 4 个 path，即蓝色圆角方块+白色笔），
   // 放大到 64×64 居中显示，下方配「有道云笔记」文字，仿官方客户端登录页。
@@ -515,81 +760,49 @@
   var LOGO_FLAG = '__ynoteLoginLogo';
 
   // 在卡片顶部插入 logo（图标+文字）。
-  // macOS 用标准 Visible 标题栏，系统原生拖动，不需要自定义拖动条。
-  // logo 放进固定高度容器并垂直居中：容器上边=卡片顶端、下边=表单首行，
-  // logo 居中 ⇒ 上方留白 B == 下方留白 A，纯布局保证，不做任何 DOM 测量/transform。
+  // 两档都插入同一个 DOM，显隐/定位/缩放全部由上面双套 CSS 按 data-ynote-mode 控制，
+  // 切换时只翻属性、零 JS 副作用——这是能原地切换而不重载的关键。
   function injectLoginLogo(card) {
     if (card[LOGO_FLAG]) return;
     try {
       var wrap = document.createElement('div');
       wrap.className = 'ynote-login-logo-wrap';
-      wrap.style.cssText = 'width:100%;box-sizing:border-box;'
-        + 'height:150px;display:flex;flex-direction:column;align-items:center;justify-content:center;'
-        + '-webkit-user-select:none;user-select:none;';
       var logo = document.createElement('div');
       logo.className = 'ynote-login-logo';
-      // 固定下移 45px（不测量、不累积）：B 增大、A 减小；
-      // 切到扫码页时官方覆盖层正好盖住下移后的 logo。
-      logo.style.cssText = 'display:flex;flex-direction:column;align-items:center;'
-        + 'transform:translateY(45px);'
-        + '-webkit-user-select:none;user-select:none;';
       logo.innerHTML = LOGO_SVG
         + '<div style="margin-top:10px;font-size:20px;font-weight:600;color:#333;-webkit-user-select:none;user-select:none;">有道云笔记</div>';
       wrap.appendChild(logo);
       card.insertBefore(wrap, card.firstChild);
-      // 表单容器上外边距清零，使表单首行紧贴容器下端 → A==B 精确成立
-      var form = wrap.nextElementSibling;
-      if (form) {
-        try { form.style.setProperty('margin-top', '0', 'important'); } catch (e) {}
-      }
       card[LOGO_FLAG] = true;
     } catch (e) {}
   }
 
+  /**
+   * 登录页精简：DOM 一次性准备（两档共用），视觉差异全交给双套 CSS。
+   * - 卡片档：CSS 隐藏蓝云背景 .bg + 外围 .hd/.ft/.login-top，body 透明、卡片贴窗口。
+   * - 官方档：CSS 保留蓝云背景，只隐藏 .hd/.ft，官方居中布局不动，隐藏注入 logo、
+   *   显示官方 logo。
+   * 切换只翻 <html data-ynote-mode>，不需要重新删建 DOM。
+   * 两档都完整保留卡片内登录能力（手机号 / 邮箱 / 扫码 / 第三方 / 注册）。
+   */
   function tidyLoginPage() {
     var card = document.querySelector('.login-main');
     if (!card) return; // 不是登录页
     injectLoginLogo(card);
-    var hideSel = ['.bg', '.hd', '.ft'];
-    for (var i = 0; i < hideSel.length; i++) {
-      var nodes = document.querySelectorAll(hideSel[i]);
-      for (var j = 0; j < nodes.length; j++) {
-        var n = nodes[j];
-        if (n[LOGIN_HIDDEN_FLAG]) continue;
-        try { n.style.setProperty('display', 'none', 'important'); n[LOGIN_HIDDEN_FLAG] = true; } catch (e) {}
-      }
-    }
-    // body/html 透明 + 禁止滚动：窗口只显示白卡片，卡片外露出桌面，且不应出现滚动条
+    // 两档都把官方 .bg-logo 搬进卡片顶部：卡片档由 CSS 隐藏它（改用注入 logo），
+    // 官方档显示它。搬移动作幂等，且只做一次，切换时不再动 DOM。
     try {
-      document.body.style.setProperty('background', 'transparent', 'important');
-      document.body.style.setProperty('overflow', 'hidden', 'important');
-      document.body.style.setProperty('width', '100%', 'important');
-      document.body.style.setProperty('height', '100%', 'important');
-      document.body.style.setProperty('margin', '0', 'important');
-      var de = document.documentElement;
-      if (de) {
-        de.style.setProperty('background', 'transparent', 'important');
-        de.style.setProperty('overflow', 'hidden', 'important');
-        de.style.setProperty('width', '100%', 'important');
-        de.style.setProperty('height', '100%', 'important');
+      var bgLogo = document.querySelector('.bg-logo');
+      if (bgLogo && !card.contains(bgLogo) && !card.querySelector('.ynote-official-logo')) {
+        bgLogo.classList.add('ynote-official-logo');
+        bgLogo.style.setProperty('position', 'absolute', 'important');
+        bgLogo.style.setProperty('left', '50%', 'important');
+        bgLogo.style.setProperty('top', '22px', 'important');
+        bgLogo.style.setProperty('transform', 'translateX(-50%)', 'important');
+        bgLogo.style.setProperty('margin', '0', 'important');
+        card.appendChild(bgLogo);
       }
     } catch (e) {}
-    // 隐藏 Overlay 标题栏上的网页标题文字（登录页不需要）
-    try { document.title = ''; } catch (e) {}
-
-    // 卡片增高以容纳顶部 logo（官方 CSS 固定 height:620px，需覆盖）
-    try { card.style.setProperty('height', '780px', 'important'); } catch (e) {}
-
-    // 卡片顶到内容区上沿（标题栏贴合卡片），清掉原 margin-top
-    try { card.style.setProperty('margin', '0', 'important'); } catch (e) {}
-    var bd = card.parentElement;
-    if (bd && bd.classList && bd.classList.contains('bd')) {
-      try {
-        bd.style.setProperty('padding', '0', 'important');
-        bd.style.setProperty('margin', '0', 'important');
-        bd.style.setProperty('height', '100%', 'important');
-      } catch (e) {}
-    }
   }
 
   // ---------- 初始化 ----------
@@ -677,8 +890,9 @@
       hideAccountItem();
       tidyLoginPage();
       injectNavButtons();
-      // 防止官方脚本把 document.title 改回去（Overlay 标题栏会显示文字）
-      if (location.href.indexOf('/signIn') !== -1 && document.title !== '') {
+      // 防止官方脚本把 document.title 改回去（仅卡片档：桌面 Overlay 标题栏会显示文字）。
+      // 运行时读当前模式，切到官方档后不再清空，标题恢复官方值。
+      if (isCard() && location.href.indexOf('/signIn') !== -1 && document.title !== '') {
         try { document.title = ''; } catch (e) {}
       }
       if (findMenuInsertPoint()) updateBlock();

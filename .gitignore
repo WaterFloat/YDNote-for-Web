@@ -12,6 +12,16 @@ src-tauri/gen/ohos/entry/build/
 src-tauri/gen/ohos/entry/.cxx/
 src-tauri/gen/ohos/node_modules/
 
+# HarmonyOS 原生壳（apps/harmony）构建产物与工具缓存
+apps/harmony/.codegenie/
+apps/harmony/.cxx/
+*.pyc
+__pycache__/
+
+# 本地临时备份 / 工具目录（不入库）
+backup_*/
+.workbuddy/
+
 # 签名材料 / 凭据（禁止提交）
 *.keystore
 *.p12
