@@ -138,11 +138,14 @@ GitHub Actions `windows-latest` 上以**矩阵**编译三个架构，各产出�
 （Cookie 共享），授权完成父页面收到 `YNOTE_LOGIN`。与 macOS 同路径，需真机验证 Cookie 是否
 确实共享（WebView2 默认按 user data folder 共享会话 Cookie）。
 
-### 4.4 关窗行为
+### 4.4 关窗行为 / 托盘
 
-macOS 版关窗隐藏到菜单栏托盘（v6.3）；**Windows 保持默认关窗即退出**，不注入托盘。
-Windows 用户通常预期关闭 = 退出；如需托盘常驻可后续按 `#[cfg(target_os = "windows")]` 增加，
-但本期不做。
+v6.16 起 Windows 也支持任务栏通知区托盘图标（与 macOS 菜单栏图标行为对齐）：
+- 登录后（稳定停在 `/web/`）挂载彩色 32×32 品牌图标；未登录不挂载。
+- 左键点击图标 / 右键菜单「显示主窗口」唤回并聚焦窗口；「退出」真正退出。
+- 登录后关窗 → 拦截关闭、隐藏窗口到托盘（应用继续运行）；未登录关窗 → 直接退出。
+
+实现统一在 `src-tauri/src/tray.rs`（`#[cfg(desktop)]`），macOS 维持模板图 + Dock 隐藏逻辑不变。
 
 ## 五、构建产物
 

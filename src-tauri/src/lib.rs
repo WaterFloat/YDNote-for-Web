@@ -2,10 +2,14 @@
 // 鸿蒙路线 A：通过 mobile_entry_point 宏生成 .so，由 ArkWeb 加载。
 
 use tauri::{utils::config::WebviewUrl, webview::WebviewWindowBuilder};
-// Manager 仅 macOS 用到（菜单栏托盘 show_main_window / set_activation_policy）；
-// Windows/Linux 不用，避免 unused_import 警告。
-#[cfg(target_os = "macos")]
+// Manager 提供 WebviewWindow::app_handle()，桌面端托盘同步与关闭回调都要用。
+#[cfg(desktop)]
 use tauri::Manager;
+// 桌面端托盘模块（macOS 菜单栏 + Windows/Linux 任务栏/系统托盘）。
+#[cfg(desktop)]
+mod tray;
+#[cfg(desktop)]
+use tray::sync_tray_for_login;
 
 const YOUDAO_URL: &str = "https://note.youdao.com/web/";
 
@@ -19,27 +23,31 @@ fn apply_window_layout(window: tauri::WebviewWindow) {
         Ok(u) => u.to_string(),
         Err(_) => return,
     };
-    let is_login = url.contains("/signIn/") || url.contains("/signIn?") || url.ends_with("/signIn");
-    if is_login {
+    if is_signin_url(&url) {
         let _ = window.set_title("");
         let _ = window.set_resizable(false);
         let _ = window.set_size(tauri::Size::Logical(tauri::LogicalSize::new(LOGIN_W, LOGIN_H)));
         let _ = window.center();
         let _ = window.show();
-    } else if url.contains("note.youdao.com/web") {
+        // 未登录：不显示托盘/菜单栏图标（若此前已登录则移除）。
+        sync_tray_for_login(window.app_handle(), false);
+    } else if is_main_url(&url) {
         let w = window.clone();
         std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_millis(400));
             let w2 = w.clone();
             let _ = w.run_on_main_thread(move || {
-                let still_web = w2.url()
-                    .map(|u| u.to_string().contains("note.youdao.com/web"))
+                let still_logged_in = w2
+                    .url()
+                    .map(|u| is_logged_in_url(&u.to_string()))
                     .unwrap_or(false);
-                if still_web {
+                if still_logged_in {
                     let _ = w2.set_resizable(true);
                     let _ = w2.set_size(tauri::Size::Logical(tauri::LogicalSize::new(MAIN_W, MAIN_H)));
                     let _ = w2.center();
                     let _ = w2.show();
+                    // 已登录（稳定停在 /web/）：显示托盘/菜单栏图标。
+                    sync_tray_for_login(w2.app_handle(), true);
                 }
             });
         });
@@ -49,60 +57,9 @@ fn apply_window_layout(window: tauri::WebviewWindow) {
 // 注入脚本：签到+空间状态（嵌入原生头像菜单）+ 隐藏推广块 + 登录页精简
 const SIGNIN_PANEL_JS: &str = include_str!("../inject/signin-panel.js");
 
-// ===== macOS 顶部菜单栏常驻 =====
-// 行为：登录后关闭窗口 → 窗口隐藏、Dock 图标消失（ActivationPolicy::Accessory）、
-// 菜单栏图标常驻；点菜单栏图标 → 窗口重新显示、Dock 图标恢复（Regular）。
-// 其它平台保持默认（关窗即退出），避免误改 Windows/Linux 的预期行为。
-
-/// 把窗口重新显示并置前（从菜单栏图标唤回）。
-#[cfg(target_os = "macos")]
-fn show_main_window(app: &tauri::AppHandle) {
-    if let Some(w) = app.get_webview_window("main") {
-        let _ = w.show();
-        let _ = w.unminimize();
-        let _ = w.set_focus();
-    }
-    // 恢复 Dock 图标
-    let _ = app.set_activation_policy(tauri::ActivationPolicy::Regular);
-}
-
-/// 构建菜单栏常驻图标（仅 macOS）。图标用模板图（黑色笔形），系统自动适配深浅色。
-#[cfg(target_os = "macos")]
-fn setup_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
-    use tauri::menu::{Menu, MenuItem};
-    use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-
-    let show_i = MenuItem::with_id(app, "show", "显示主窗口", true, None::<&str>)?;
-    let quit_i = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&show_i, &quit_i])?;
-
-    let icon = tauri::image::Image::from_bytes(include_bytes!("../icons/trayTemplate@2x.png"))?;
-
-    let _tray = TrayIconBuilder::with_id("main-tray")
-        .icon(icon)
-        // 模板图：macOS 按系统外观自动反色（浅色菜单栏显示黑、深色显示白）
-        .icon_as_template(true)
-        .menu(&menu)
-        // 左键点击直接唤回窗口，不弹菜单（菜单仍可右键打开）
-        .show_menu_on_left_click(false)
-        .on_menu_event(|app, event| match event.id().as_ref() {
-            "show" => show_main_window(app),
-            "quit" => app.exit(0),
-            _ => {}
-        })
-        .on_tray_icon_event(|tray, event| {
-            if let TrayIconEvent::Click {
-                button: MouseButton::Left,
-                button_state: MouseButtonState::Up,
-                ..
-            } = event
-            {
-                show_main_window(tray.app_handle());
-            }
-        })
-        .build(app)?;
-    Ok(())
-}
+// ===== 系统托盘 / 菜单栏常驻 =====
+// 统一在 src/tray.rs：登录后挂载图标（macOS 菜单栏模板图 / Windows·Linux 彩色任务栏图），
+// 左键或菜单唤回窗口、右键菜单「显示主窗口 / 退出」，关窗驻留托盘；未登录移除图标。
 
 // 登录窗口尺寸：白卡片 CSS 为 451×620，注入顶部 logo 后增高到 780。
 // macOS 用标准 Visible 标题栏（系统原生拖动，不破坏滑块验证码），
@@ -117,6 +74,25 @@ const LOGIN_H: f64 = 780.0;
 const MAIN_W: f64 = 1280.0;
 #[cfg(desktop)]
 const MAIN_H: f64 = 800.0;
+
+/// 是否处于登录页（未登录/扫码/手机号/邮箱页）。
+#[cfg(desktop)]
+fn is_signin_url(url: &str) -> bool {
+    url.contains("/signIn/") || url.contains("/signIn?") || url.ends_with("/signIn")
+}
+
+/// 是否处于已登录后的主界面。
+#[cfg(desktop)]
+fn is_main_url(url: &str) -> bool {
+    url.contains("note.youdao.com/web")
+}
+
+/// URL 是否代表登录状态（未登录时 /web/ 会 301 到 /signIn/，
+/// 只有稳定停在 /web/ 才算真正登录）。
+#[cfg(desktop)]
+fn is_logged_in_url(url: &str) -> bool {
+    !is_signin_url(url) && is_main_url(url)
+}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -195,21 +171,29 @@ pub fn run() {
                     });
                 }
 
-                // macOS 菜单栏常驻：登录后关窗不退出，隐藏到菜单栏。
-                #[cfg(target_os = "macos")]
+                // 桌面端关窗行为：登录后（有托盘图标）关窗隐藏到托盘；未登录直接退出。
+                // macOS 额外隐藏 Dock 图标（Accessory）；Windows/Linux 仅隐藏窗口。
+                #[cfg(desktop)]
                 {
-                    let app_h = app.handle().clone();
-                    setup_tray(&app_h)?;
-
+                    use tray::MAIN_TRAY_ID;
                     let w_close = main_window.clone();
                     let app_close = app.handle().clone();
                     main_window.on_window_event(move |event| {
                         if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                            // 拦下关闭：隐藏窗口 + 隐藏 Dock 图标，应用继续在菜单栏存活。
-                            api.prevent_close();
-                            let _ = w_close.hide();
-                            let _ = app_close
-                                .set_activation_policy(tauri::ActivationPolicy::Accessory);
+                            if app_close.tray_by_id(MAIN_TRAY_ID).is_some() {
+                                // 有托盘入口：拦下关闭 → 隐藏窗口，应用继续驻留。
+                                api.prevent_close();
+                                let _ = w_close.hide();
+                                #[cfg(target_os = "macos")]
+                                {
+                                    let _ = app_close
+                                        .set_activation_policy(tauri::ActivationPolicy::Accessory);
+                                }
+                            } else {
+                                // 未登录无托盘入口：直接退出，避免留下无窗口的进程。
+                                api.prevent_close();
+                                app_close.exit(0);
+                            }
                         }
                     });
                 }

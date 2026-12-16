@@ -43,7 +43,8 @@ YDNote/
 | `Cargo.toml` | Rust 依赖（tauri 2 + serde） | 骨架 |
 | `build.rs` | tauri-build | 已建 |
 | `src/main.rs` | 桌面入口 | 已建 |
-| `src/lib.rs` | 共用入口（`mobile_entry_point` 宏 + Rust 创建窗口 + 注入脚本 + macOS 菜单栏常驻 `setup_tray()` / 关窗隐藏 `show_main_window()`） | **已实现** |
+| `src/lib.rs` | 共用入口（`mobile_entry_point` 宏 + Rust 创建窗口 + 注入脚本 + 按登录态同步托盘 `sync_tray_for_login()` + 关窗分流） | **已实现** |
+| `src/tray.rs` | 桌面三端系统托盘 / 菜单栏图标（v6.16）：macOS 模板图 + Accessory 隐 Dock；Windows/Linux 彩色 32×32 品牌图；左键/菜单唤回、菜单「显示主窗口/退出」、登录后关窗驻留托盘、未登录退出 | **已实现（待 Win/Linux 真机）** |
 | `inject/signin-panel.js` | 注入脚本：签到块（嵌入头像菜单，v5.3 消除闪烁）+ 空间状态 + 头像菜单清理（v5.4 移除「账号信息」项）+ 隐藏推广块（v5.4 MutationObserver 合帧消除闪现）+ 强制 MD 恒为预览模式（v5.5 劫持 `localStorage.md_mode`）+ 登录页外围精简（v5.7 `tidyLoginPage()` 隐藏 `.bg/.hd/.ft`、透明+禁滚动，白卡片全功能保留）+ 早注入 CSS 防闪现（v5.8 高特异性覆盖官方 margin）+ 登录页 logo「图标 + 有道云笔记」（v5.9 `injectLoginLogo()`，取自原登录页 SVG；拖动由标准 Visible 标题栏原生处理）+ 启动/logo 无闪现、logo 固定下移 45px 由扫码页覆盖层自动盖住（v6.0，DOMContentLoaded 同帧插入 + `transform:translateY(45px)`，不测量）+ VIP 徽章按 `is_vip/is_svip/userType` 条件渲染（v6.1）+ 左下角「后退/刷新」按钮注入（v6.1 `injectNavButtons()`，遍历全部 `.view-container` 覆盖展开态/紧凑态，复用官方 `.btn-column` 样式） | **已实现并验证** |
 | `locales/` | 双语应用名（v6.4）：`zh-Hans/InfoPlist.strings`（有道云笔记 网页版）、`en/InfoPlist.strings`（YDNote for Web），经 `bundle.macOS.files` 注入 `.lproj` | **已实现并验证** |
 | `icons/` | 品牌应用图标（v6.2）：源自登录页 logo 的蓝色圆角底板 + 白色笔形，`tauri icon` 生成全套尺寸 + `icon.icns` / `icon.ico` / Android mipmap / iOS AppIcon；另含菜单栏模板图 `trayTemplate.png` / `trayTemplate@2x.png`（v6.3，纯黑笔形，`icon_as_template` 自动反色） | **已实现并验证** |
@@ -113,13 +114,12 @@ YDNote/
 **关键设计**：
 - **渲染内核**：系统 WebView2（Evergreen，Chromium），未装时 NSIS 安装器用 downloadBootstrapper 自动下载。
 - **窗口尺寸**：与 macOS 共用 `apply_window_layout`；Windows 标准标题栏下 `LOGIN_H = 780`（客户区，无需再加标题栏）。
-- **关窗行为**：Windows 保持默认关窗即退出（不注入 macOS 的菜单栏托盘）。
+- **关窗行为**（v6.16）：登录后关窗隐藏到任务栏通知区托盘（应用驻留），未登录关窗直接退出；托盘图标行为与 macOS 菜单栏对齐。
 
 ## Linux 原生壳 `src-tauri/`（共用工程）
 
-> 状态：**配置/CI 就绪，Rust 编译检查通过，真机构建与交互待验证**（2026-12-08）。
-> Linux 与 macOS / Windows 共用同一套 Tauri 工程与注入脚本，**本期未修改任何 Rust 代码**，
-> 详见 [docs/linux-porting.md](linux-porting.md) 与 PLAN.md v6.8。
+> 状态：**配置/CI 就绪，Rust 编译检查通过，真机构建与交互待验证**（v6.8；v6.16 新增托盘图标）。
+> Linux 与 macOS / Windows 共用同一套 Tauri 工程与注入脚本，详见 [docs/linux-porting.md](linux-porting.md) 与 PLAN.md v6.8 / v6.16。
 
 | 路径 | 职责 | 状态 |
 |---|---|---|
@@ -133,7 +133,7 @@ YDNote/
 - **渲染内核**：系统 WebKitGTK 4.1（libsoup3 版；`Cargo.lock` 锁定 `webkit2gtk(-sys)` 3.1.0）。**硬门槛**：Ubuntu 24.04+ / Debian 13+ / Fedora 40+ 可用，Ubuntu 22.04 / Debian 12 只有 4.0。
 - **窗口尺寸**：与非 macOS 桌面共用 `apply_window_layout`，`LOGIN_H = 780`（客户区，与登录卡片 `height:780px` 一致）。
 - **OAuth 子窗口**：`wry` webkitgtk 后端以 `connect_create` 驱动 `on_new_window`，新窗口同属默认 `WebContext` ⇒ Cookie 共享。
-- **关窗行为**：与 Windows 一致，默认关窗即退出，不注入托盘（macOS 菜单栏常驻是 `#[cfg(target_os = "macos")]`）。
+- **关窗行为**（v6.16）：与 Windows 一致，登录后关窗隐藏到系统托盘（应用驻留），未登录关窗直接退出；托盘图标经 appindicator 后端显示。
 
 ## 参考项目
 

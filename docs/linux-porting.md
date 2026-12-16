@@ -139,7 +139,7 @@ sudo dnf install -y gcc-c++ pkg-config wget file cmake \
 ```
 
 > `libayatana-appindicator3-dev` 在部分发行版是 `libappindicator3-dev`（旧命名）；
-> 本项目 tray 仅 macOS 使用，但 `tray-icon` 特性在 Linux 同样链接 appindicator，故构建机仍需要它。
+> `tray-icon` 特性在 Linux 链接 appindicator（v6.16 起 Linux 也实际挂载托盘图标），故构建机仍需它。
 
 ### 4.2 渲染内核与签到参数
 
@@ -180,8 +180,15 @@ sudo dnf install -y gcc-c++ pkg-config wget file cmake \
 
 ### 4.6 关窗行为 / 托盘
 
-与 Windows 一致：**不加托盘、关窗即退出**。macOS 的菜单栏常驻（v6.3）是 `#[cfg(target_os = "macos")]`，
-Linux 不受影响；桌面 Linux 用户预期关闭 = 退出，本期不注入托盘。
+v6.16 起 Linux 也支持系统托盘图标（与 macOS 菜单栏图标行为对齐）：
+- 登录后（稳定停在 `/web/`）挂载彩色 32×32 品牌图标；未登录不挂载。
+- 点击图标 / 菜单「显示主窗口」唤回并聚焦窗口；「退出」真正退出。
+- 登录后关窗 → 拦截关闭、隐藏窗口到托盘（应用继续运行）；未登录关窗 → 直接退出。
+
+实现统一在 `src-tauri/src/tray.rs`（`#[cfg(desktop)]`）。Linux 托盘基于 `tray-icon` 的
+appindicator 后端，构建/运行需 `libayatana-appindicator3-dev`（见 §4.1）。
+注意：GNOME 43+ 默认无托盘扩展时需安装 AppIndicator 扩展；KDE / XFCE / deepin 等原生支持。
+Linux 上左键行为由 DE 决定，可能退化为左键弹菜单（不影响「显示主窗口」菜单项可用）。
 
 ### 4.7 用户数据目录
 

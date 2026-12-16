@@ -237,8 +237,8 @@ powershell -ExecutionPolicy Bypass -File scripts\build-windows.ps1 -Arch x64
 ## Linux 版
 
 Linux 版同样走 **Tauri 2 原生壳**（系统 **WebKitGTK 4.1**，不捆绑 Chromium），与 macOS / Windows
-共用同一份 `src-tauri/` 工程与 `signin-panel.js` 注入脚本。**本期不需要修改任何 Rust 代码**——
-Linux 相关的窗口尺寸常量、托盘开关与注入脚本平台探测在 v6.7 已就位。
+共用同一份 `src-tauri/` 工程与 `signin-panel.js` 注入脚本。窗口尺寸常量与注入脚本平台探测在 v6.7 已就位；
+v6.16 起 Linux / Windows 也支持系统托盘小图标（登录后显示，关窗驻留托盘，见 `src-tauri/src/tray.rs`）。
 
 - **渲染**：系统 WebKitGTK 4.1（WebKit 系，与 macOS WKWebView 同源）承载 `https://note.youdao.com/web/`。
 - **打包**：`deb`（Debian / Ubuntu / Deepin / UOS）+ `AppImage`（免安装、跨发行版通用）；
