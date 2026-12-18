@@ -616,7 +616,8 @@
         signedUnknown: state.signed === null,
         rewarded: state.rewarded === 1,
         rewardUnknown: state.rewarded === null,
-        extra: SETTINGS.extraCheckin()
+        extra: SETTINGS.extraCheckin(),
+        msg: state.msg || ''
       };
     }
     function push() { invoke('tray_state', payload()); }

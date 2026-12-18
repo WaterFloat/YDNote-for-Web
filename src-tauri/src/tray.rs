@@ -2,9 +2,10 @@
 //
 // 行为对齐 v6.3 macOS 菜单栏图标，并在 v6.17 扩展为「账号 / 空间 / 签到」菜单：
 //   - 仅「已登录」状态挂载图标；未登录移除，避免留下无法找回的进程。
-//   - 左键点击 / 右键点击：唤出菜单；菜单「显示主窗口」唤回窗口并置前。
-//   - 菜单「账号 / 空间」：展示登录账号与空间用量，由注入脚本通过 tray_state 命令推送。
-//   - 菜单「签到 / 额外签到」：直接在菜单里完成签到，样式与能力对齐头像菜单内的签到区块。
+//   - macOS 左键点击：弹出透明无边框自定义面板，完整复刻头像菜单签到区块；
+//     右键点击 / Windows / Linux：唤出原生菜单，菜单「显示主窗口」唤回窗口并置前。
+//   - 账号 / 空间：由注入脚本通过 tray_state 命令推送；原生菜单与自定义面板同步。
+//   - 签到 / 额外签到：原生菜单与自定义面板都可操作，回到注入脚本执行，完成后推送新状态。
 //   - 菜单「退出」：真正退出应用。
 //   - 关闭窗口：拦截关闭 → 隐藏到托盘（已登录时），未登录直接退出。
 //
@@ -17,17 +18,22 @@
 
 use std::sync::Mutex;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use tauri::{
     menu::{CheckMenuItem, IsMenuItem, Menu, MenuItem, PredefinedMenuItem},
-    tray::TrayIconBuilder,
-    AppHandle, Manager,
+    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+    AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Position, Size, WebviewUrl,
+    WebviewWindowBuilder,
 };
 
 pub const MAIN_TRAY_ID: &str = "main-tray";
+pub const POPOVER_LABEL: &str = "tray-popover";
+const POPOVER_EVENT: &str = "tray-popover-state";
+const POPOVER_W: f64 = 320.0;
+const POPOVER_H: f64 = 252.0;
 
 /// 注入脚本通过 `tray_state` 命令推送的菜单状态（字段名与 JS 端 camelCase 对齐）。
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TrayState {
     #[serde(default)]
@@ -48,17 +54,21 @@ pub struct TrayState {
     pub reward_unknown: bool,
     #[serde(default)]
     pub extra: bool,
+    #[serde(default)]
+    pub msg: String,
 }
 
 /// 托盘菜单的运行时句柄，供 `tray_state` 命令增量更新。
 pub struct TrayMenuState {
     pub menu: Mutex<Option<TrayMenu>>,
+    pub state: Mutex<TrayState>,
 }
 
 impl Default for TrayMenuState {
     fn default() -> Self {
         Self {
             menu: Mutex::new(None),
+            state: Mutex::new(TrayState::default()),
         }
     }
 }
@@ -195,6 +205,124 @@ pub fn tray_state(app: AppHandle<tauri::Wry>, state: TrayState) {
             }
         }
     }
+    if let Ok(mut guard) = app.state::<TrayMenuState>().state.lock() {
+        *guard = state.clone();
+    }
+    let _ = app.emit_to(POPOVER_LABEL, POPOVER_EVENT, state);
+}
+
+/// 面板首次加载 / 重新打开时主动取一次缓存状态。
+#[tauri::command]
+pub fn tray_get_state(app: AppHandle<tauri::Wry>) -> TrayState {
+    app.state::<TrayMenuState>()
+        .state
+        .lock()
+        .map(|s| s.clone())
+        .unwrap_or_default()
+}
+
+/// 面板里的「签到 / 额外签到 / 显示主窗口 / 退出」。
+#[tauri::command]
+pub fn tray_do_checkin(app: AppHandle<tauri::Wry>) {
+    eval_tray_action(&app, "checkin");
+}
+
+#[tauri::command]
+pub fn tray_do_reward(app: AppHandle<tauri::Wry>) {
+    eval_tray_action(&app, "reward");
+}
+
+#[tauri::command]
+pub fn tray_show_main(app: AppHandle<tauri::Wry>) {
+    hide_popover(&app);
+    show_main_window(&app);
+}
+
+#[tauri::command]
+pub fn tray_hide_popover(app: AppHandle<tauri::Wry>) {
+    hide_popover(&app);
+}
+
+/// 面板内容（额外签到提示等）可变，按网页测得高度调整窗口。
+#[tauri::command]
+pub fn tray_resize_popover(app: AppHandle<tauri::Wry>, height: f64) {
+    if let Some(w) = app.get_webview_window(POPOVER_LABEL) {
+        let _ = w.set_size(Size::Logical(LogicalSize::new(
+            POPOVER_W,
+            height.clamp(120.0, 360.0),
+        )));
+    }
+}
+
+#[tauri::command]
+pub fn tray_quit(app: AppHandle<tauri::Wry>) {
+    app.exit(0);
+}
+
+/// 面板定位：托盘 rect 是物理像素，窗口位置用逻辑点，需按显示器缩放换算。
+fn place_popover(app: &AppHandle<tauri::Wry>, rect: &tauri::Rect) {
+    let scale = app
+        .primary_monitor()
+        .ok()
+        .flatten()
+        .map(|m| m.scale_factor())
+        .unwrap_or(1.0);
+    let p = rect.position.to_logical::<f64>(scale);
+    let size = rect.size.to_logical::<f64>(scale);
+    let x = p.x + size.width / 2.0 - POPOVER_W / 2.0;
+    let y = p.y + size.height + 4.0;
+    if let Some(w) = app.get_webview_window(POPOVER_LABEL) {
+        let _ = w.set_position(Position::Logical(LogicalPosition::new(x, y)));
+    }
+}
+
+/// 显示 / 隐藏自定义托盘面板（macOS 左键点击图标）。
+fn toggle_popover(app: &AppHandle<tauri::Wry>, rect: Option<&tauri::Rect>) {
+    let Some(rect) = rect else { return };
+    if let Some(w) = app.get_webview_window(POPOVER_LABEL) {
+        if w.is_visible().unwrap_or(false) {
+            let _ = w.hide();
+            return;
+        }
+        place_popover(app, rect);
+        let _ = w.show();
+        let _ = w.set_focus();
+        return;
+    }
+
+    let st = tray_get_state(app.clone());
+    match WebviewWindowBuilder::new(
+        app,
+        POPOVER_LABEL,
+        WebviewUrl::App("tray-popover.html".into()),
+    )
+    .title("")
+    .decorations(false)
+    .transparent(true)
+    .always_on_top(true)
+    .skip_taskbar(true)
+    .resizable(false)
+    .visible(false)
+    .inner_size(POPOVER_W, POPOVER_H)
+    .initialization_script(format!(
+        r#"window.__YNOTE_TRAY_STATE__={};"#,
+        serde_json::to_string(&st).unwrap_or_else(|_| "null".to_string())
+    ))
+    .build()
+    {
+        Ok(w) => {
+            place_popover(app, rect);
+            let _ = w.show();
+            let _ = w.set_focus();
+        }
+        Err(e) => eprintln!("[ydnote] 创建托盘面板失败: {e}"),
+    }
+}
+
+fn hide_popover(app: &AppHandle<tauri::Wry>) {
+    if let Some(w) = app.get_webview_window(POPOVER_LABEL) {
+        let _ = w.hide();
+    }
 }
 
 /// 在主窗口执行注入脚本暴露的托盘桥方法（push / checkin / reward）。
@@ -224,12 +352,37 @@ fn setup_tray(app: &AppHandle<tauri::Wry>) -> tauri::Result<()> {
     let builder = TrayIconBuilder::with_id(MAIN_TRAY_ID)
         .icon(tauri::image::Image::from_bytes(include_bytes!("../icons/32x32.png"))?);
 
+    // macOS 左键弹出自定义卡片（原生菜单无法复刻进度条 / 大按钮），
+    // 右键仍保留原生菜单作 fallback（显示主窗口 / 退出 / 签到等）。
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .menu(&tm.menu)
+        .show_menu_on_left_click(false)
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Down,
+                rect,
+                ..
+            } = event
+            {
+                toggle_popover(tray.app_handle(), Some(&rect));
+            }
+        })
+        .on_menu_event(|app, event| match event.id().as_ref() {
+            "show" => show_main_window(app),
+            "quit" => app.exit(0),
+            "checkin" => eval_tray_action(app, "checkin"),
+            "reward" => eval_tray_action(app, "reward"),
+            _ => {}
+        });
+
+    #[cfg(not(target_os = "macos"))]
     let builder = builder
         .menu(&tm.menu)
         .on_menu_event(|app, event| match event.id().as_ref() {
             "show" => show_main_window(app),
             "quit" => app.exit(0),
-            // 菜单里直接签到 / 额外签到：回到注入脚本执行，完成后脚本会再推状态。
             "checkin" => eval_tray_action(app, "checkin"),
             "reward" => eval_tray_action(app, "reward"),
             _ => {}

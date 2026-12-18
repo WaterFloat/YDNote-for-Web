@@ -106,7 +106,16 @@ pub fn run() {
     // 桌面端：注册托盘菜单状态命令，注入脚本通过它推送账号 / 空间 / 签到状态。
     #[cfg(desktop)]
     {
-        builder = builder.invoke_handler(tauri::generate_handler![tray::tray_state]);
+        builder = builder.invoke_handler(tauri::generate_handler![
+            tray::tray_state,
+            tray::tray_get_state,
+            tray::tray_do_checkin,
+            tray::tray_do_reward,
+            tray::tray_show_main,
+            tray::tray_hide_popover,
+            tray::tray_resize_popover,
+            tray::tray_quit,
+        ]);
     }
     builder
         .setup(|app| {
