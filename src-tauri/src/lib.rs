@@ -102,11 +102,20 @@ fn has_ynote_login_cookie() -> bool { false }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let mut builder = tauri::Builder::default();
+    // 桌面端：注册托盘菜单状态命令，注入脚本通过它推送账号 / 空间 / 签到状态。
+    #[cfg(desktop)]
+    {
+        builder = builder.invoke_handler(tauri::generate_handler![tray::tray_state]);
+    }
+    builder
         .setup(|app| {
             // 桌面端：创建加载有道网页的窗口，并注入隐藏推广块的脚本。
             #[cfg(desktop)]
             {
+                // 托盘菜单句柄先建好，登录后 setup_tray 填充，tray_state 命令再增量更新。
+                app.manage(tray::TrayMenuState::default());
+
                 let youdao_url: tauri::Url = YOUDAO_URL.parse().unwrap();
                 // 冷启动若本机已有登录 Cookie，直接按大窗口载入 /web/，避免先走卡片小窗再放大。
                 let start_main = has_ynote_login_cookie();

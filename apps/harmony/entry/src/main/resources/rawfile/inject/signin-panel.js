@@ -591,19 +591,88 @@
 
   // ---------- 状态 ----------
   var state = { signed: null, space: null, msg: '', rewarded: null };
+
+  // ---------- 托盘菜单桥（桌面三端菜单栏图标）----------
+  // 菜单栏图标的原生菜单要显示账号/空间/签到状态，并支持从菜单直接签到。
+  // Rust 侧通过 invoke('tray_state', ...) 接收本端状态去更新菜单；菜单点击时 Rust 调
+  // window.__ynoteTray.checkin()/reward() 回到这里执行。非桌面端（鸿蒙/Android）没有
+  // __TAURI_INTERNALS__，invoke 自动跳过，不影响原有头像菜单逻辑。
+  var TRAY_BRIDGE = (function () {
+    function invoke(cmd, payload) {
+      try {
+        var internals = window.__TAURI_INTERNALS__;
+        if (!internals || typeof internals.invoke !== 'function') return;
+        internals.invoke(cmd, payload);
+      } catch (e) {}
+    }
+    function payload() {
+      var s = state.space || {};
+      return {
+        name: s.name || (cookie('P_INFO') ? '有道用户' : '有道云笔记'),
+        vip: !!s.is_vip,
+        used: Number(s.used) || 0,
+        total: Number(s.total) || 0,
+        signed: state.signed === true,
+        signedUnknown: state.signed === null,
+        rewarded: state.rewarded === 1,
+        rewardUnknown: state.rewarded === null,
+        extra: SETTINGS.extraCheckin()
+      };
+    }
+    function push() { invoke('tray_state', payload()); }
+    function applyCheckin(res) {
+      if (res && res.success === 1) {
+        state.signed = true;
+        state.msg = '签到成功 +' + fmtMB(res.space || 2097152);
+        if (state.space && res.space) state.space.total += Number(res.space);
+      } else {
+        state.msg = '签到：' + JSON.stringify(res).slice(0, 40);
+      }
+      push();
+      updateBlock();
+    }
+    function applyReward(res) {
+      if (res && res.success === 1) {
+        state.rewarded = 1;
+        state.msg = '额外签到成功 +' + fmtMB(res.space || 1048576);
+        if (state.space && res.space) state.space.total += Number(res.space);
+      } else {
+        state.msg = '额外签到：' + JSON.stringify(res).slice(0, 40);
+      }
+      push();
+      updateBlock();
+    }
+    return {
+      push: push,
+      checkin: function () {
+        return doCheckin().then(applyCheckin).catch(function () {
+          state.msg = '签到失败'; push(); updateBlock();
+        });
+      },
+      reward: function () {
+        return claimReward().then(applyReward).catch(function () {
+          state.msg = '额外签到失败'; push(); updateBlock();
+        });
+      }
+    };
+  })();
+  window.__ynoteTray = TRAY_BRIDGE;
+
   function refreshState() {
     state.space = probeSpace();
     getSignStatus().then(function (st) {
       state.signed = st && st.isSignIn === 1;
+      TRAY_BRIDGE.push(); // 签到状态异步到账，这里同步给托盘菜单
       updateBlock(); // 若菜单正展开，刷新显示
     }).catch(function () { state.signed = null; });
     if (SETTINGS.extraCheckin()) {
       getRewardStatus().then(function (v) {
-        if (state.rewarded !== v) { state.rewarded = v; updateBlock(); }
+        if (state.rewarded !== v) { state.rewarded = v; TRAY_BRIDGE.push(); updateBlock(); }
       }).catch(function () { state.rewarded = null; });
     } else {
       state.rewarded = null;
     }
+    TRAY_BRIDGE.push(); // 同步给托盘菜单
   }
 
   // ---------- 插入原生菜单 ----------
@@ -766,18 +835,20 @@
       rewardBtn.disabled = true;
       rewardBtn.textContent = '领取中…';
       claimReward().then(function (res) {
-        if (res && res.success === 1) {
-          state.rewarded = 1;
-          state.msg = '额外签到成功 +' + fmtMB(res.space || 1048576);
-          if (state.space && res.space) state.space.total += Number(res.space);
-        } else {
-          state.msg = '额外签到：' + JSON.stringify(res).slice(0, 40);
-        }
-        updateBlock();
-      }).catch(function () {
-        state.msg = '额外签到失败';
-        updateBlock();
-      });
+          if (res && res.success === 1) {
+            state.rewarded = 1;
+            state.msg = '额外签到成功 +' + fmtMB(res.space || 1048576);
+            if (state.space && res.space) state.space.total += Number(res.space);
+          } else {
+            state.msg = '额外签到：' + JSON.stringify(res).slice(0, 40);
+          }
+          TRAY_BRIDGE.push();
+          updateBlock();
+        }).catch(function () {
+          state.msg = '额外签到失败';
+          TRAY_BRIDGE.push();
+          updateBlock();
+        });
       return;
     }
     var btn = e.target.closest ? e.target.closest('[data-ynote-checkin]') : null;
@@ -794,9 +865,11 @@
       } else {
         state.msg = '签到：' + JSON.stringify(res).slice(0, 40);
       }
+      TRAY_BRIDGE.push();
       updateBlock();
     }).catch(function (err) {
       state.msg = '签到失败';
+      TRAY_BRIDGE.push();
       updateBlock();
     });
   }
