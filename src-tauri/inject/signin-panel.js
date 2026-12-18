@@ -1002,7 +1002,38 @@
         }
       }
     }
+    // 紧凑侧栏没有可见文字，回落到图标识别。
+    return findCompactTrashRow();
+  }
+  // 紧凑侧栏：回收站是 34×34 的 .sidebar-collapse-content-item，无可见文字，
+  // 靠 yTooltipTitle/title/aria-label 或 <use> 的 href 识别。只认官方紧凑项，避免误插窄栏。
+  function findCompactTrashRow() {
+    var items = document.querySelectorAll('.sidebar-collapse-content-item');
+    for (var i = 0; i < items.length; i++) {
+      var item = items[i];
+      if (isOwnedSettingsNode(item)) continue;
+      var r = item.getBoundingClientRect();
+      if (r.width === 0 || r.height === 0) continue;
+      if (r.width > 80 || r.height > 80) continue;
+      var label = (item.getAttribute('yTooltipTitle') || '') + ' '
+        + (item.getAttribute('title') || '') + ' '
+        + (item.getAttribute('aria-label') || '') + ' '
+        + (item.getAttribute('yTooltipContent') || '');
+      var uses = item.querySelectorAll('use');
+      for (var j = 0; j < uses.length; j++) {
+        label += ' ' + (uses[j].getAttribute('href') || '') + ' '
+          + (uses[j].getAttribute('xlink:href') || '');
+      }
+      if (/回收站|垃圾箱|trash|recycle/i.test(label)) return item;
+    }
     return null;
+  }
+  function isCompactRow(row) {
+    if (!row) return false;
+    var cls = ' ' + (row.className || '') + ' ';
+    if (cls.indexOf(' sidebar-collapse-content-item ') >= 0) return true;
+    var rr = row.getBoundingClientRect();
+    return rr.width > 0 && rr.width < 80;
   }
   function panelHtml() {
     return '<div data-ynote-settings-drag="1" style="display:flex;align-items:center;justify-content:space-between;'
@@ -1078,20 +1109,33 @@
       return;
     }
     var parent = row.parentNode;
-    if (existing && existing.parentNode === parent && existing.previousSibling === row) {
+    var compact = isCompactRow(row);
+    if (existing && existing.parentNode === parent && existing.previousSibling === row
+        && isCompactRow(existing) === compact) {
       existing.setAttribute('title', '增强功能设置');
       return;
     }
     if (existing) existing.remove();
     var entry = markOwnedSettings(document.createElement('div'));
     entry.id = SETTINGS_ID;
-    entry.className = row.className || '';
     entry.setAttribute('role', 'button');
     entry.setAttribute('title', '增强功能设置');
-    entry.style.cssText = row.style.cssText
-      + ';display:flex;align-items:center;box-sizing:border-box;width:100%;height:36px;'
-      + 'line-height:36px;cursor:pointer;';
-    entry.innerHTML = SETTINGS_SVG + '<span style="margin-left:8px">增强功能设置</span>';
+    if (compact) {
+      // 紧凑侧栏：34×34 纯图标，复用官方 .sidebar-collapse-content-item 样式，不写文字。
+      entry.className = 'sidebar-collapse-content-item';
+      entry.style.cssText = 'display:flex;align-items:center;justify-content:center;'
+        + 'box-sizing:border-box;width:34px;height:34px;min-height:34px;'
+        + 'margin:2px auto;padding:0;border-radius:4px;cursor:pointer;';
+      entry.innerHTML = SETTINGS_SVG;
+      var svg = entry.querySelector('svg');
+      if (svg) { svg.setAttribute('width', '16'); svg.setAttribute('height', '16'); }
+    } else {
+      entry.className = row.className || '';
+      entry.style.cssText = row.style.cssText
+        + ';display:flex;align-items:center;box-sizing:border-box;width:100%;height:36px;'
+        + 'line-height:36px;cursor:pointer;';
+      entry.innerHTML = SETTINGS_SVG + '<span style="margin-left:8px">增强功能设置</span>';
+    }
     entry.addEventListener('click', function (e) {
       e.preventDefault();
       e.stopPropagation();
