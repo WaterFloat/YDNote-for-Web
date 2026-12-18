@@ -259,18 +259,21 @@ YDNote/
 ## 十一、待办（用户登记，待实现）
 
 - [ ] **第三方跳转网页不在 App 内加载，改拉起系统默认浏览器打开**（用户 2026-12-05 登记）。
+      - 进度：**HarmonyOS / Android 已完成**（`onLoadIntercept` / `shouldOverrideUrlLoading`）；**桌面三端（macOS / Windows / Linux）待实现**。
       - 背景：点击笔记/菜单中的站外链接（如官网、帮助、第三方内容）时，当前套壳 WebView 直接导航过去，导致 App 内显示非 note.youdao.com 页面。
       - 预期：拦截导航请求，若目标 URL 非 `note.youdao.com`（及必要同源接口/登录域），调用系统 `open` 拉起默认浏览器，App 内保持原页面不变。
       - 实现方向（Tauri 2）：Rust 侧 `on_navigation` 拦截 + `tauri-plugin-opener` / `open::that`；Android/HarmonyOS 侧对应 Intent/startAbility。
       - 注意：登录流程的 URS 域（`urswebzj.nosdn.127.net` 等）与同源 API 不得误拦截。
 
-- [ ] **将项目同步到 GitHub/gitee**（用户 2026-12-06 登记）。
+- [x] **将项目同步到 GitHub/gitee**（用户 2026-12-06 登记，已完成）。
+      - 结果：已初始化 git 并推送 GitHub（`WaterFloat/YDNote-for-Web`），`.gitignore` 已补齐构建产物 / 签名材料 / 逆向文档忽略规则。
       - 背景：当前项目尚未初始化 git 仓库（无 `.git`），代码只在本机；需要建立本地版本库并同步到 GitHub/gitee 远程。
       - 预期：初始化 git、补齐 `.gitignore`、首次提交、在 GitHub/gitee 建仓并推送，源码纳入版本管理。
       - 实现方向：`git init` → `git add -A` → `git commit` → 远程建仓 → `git remote add origin` → `git push -u`；按需要分端分支/标签。
       - 注意：`.gitignore` 需先补（node_modules、target、dist、.DS_Store 等），避免构建产物与密钥入库；确认仓库可见性、许可证与品牌授权。
 
-- [ ] **增加设置按钮：入口 + 选项面板，先提供「Markdown 预览锁定」开关**（用户 2026-12-07 登记）。
+- [x] **增加设置按钮：入口 + 选项面板，先提供「Markdown 预览锁定」开关**（用户 2026-12-07 登记，已完成）。
+      - 结果：侧栏回收站后注入设置入口，展开型与紧凑型侧栏均适配；面板可拖动，含「锁定 Markdown 预览模式」与「额外签到入口」两个开关（`5e8e807`、`c4b6875`）。
       - 背景：当前各端注入脚本（如 `md_mode` 恒为预览）是写死行为，用户无法自行开关；需要一个统一的设置入口。
       - 预期：App 内新增「设置」按钮（头像菜单或顶部入口），点击后进入设置面板，包含若干选项/开关；本期仅实现「Markdown 预览锁定」一个开关，默认开启（维持现有恒预览行为），关闭后恢复有道原生 MD 编辑模式。
       - 实现方向：Tauri `state` 或 `localStorage` 持久化开关值 + Rust 命令下发；`initialization_script` 按开关决定是否劫持 `md_mode`；UI 在 `inject/` 注入的 DOM 面板中实现，跟随深色主题。

@@ -84,14 +84,14 @@ YDNote for Web 是一个基于 **Tauri 2** 的桌面套壳：Rust 创建原生�
 | macOS | WKWebView | ✅ 已跑通（Apple Silicon） |
 | Windows | WebView2 | 🚧 待真机验证（代码/配置就绪，含 CI） |
 | Linux | WebKitGTK 4.1 | 🚧 待真机验证（代码/配置/CI 就绪，含 deb + AppImage） |
-| Android | Android System WebView | 🚧 待验证 |
+| Android | Android System WebView | 🚧 待真机验证（工程与 APK 就绪） |
 | HarmonyOS | ArkWeb | ✅ 已真机验证（ArkTS 原生壳 + ArkWeb，完整交互通过） |
 
 > 目前 **macOS** 经过真机验证（登录、笔记列表、编辑器、签到、登录页改造）。
 > **HarmonyOS** 已完成真机验证：ArkTS + ArkWeb 原生壳在 HarmonyOS 平板上部署运行，ArkWeb 加载有道网页，登录、笔记列表、编辑器等完整交互均已跑通。
 > **Windows** 已完成打包配置（WebView2 + NSIS）、注入脚本平台感知与 CI 构建，产物生成与交互验证待真机完成（详见 [docs/windows-porting.md](docs/windows-porting.md)）。
 > **Linux** 已完成打包配置（WebKitGTK 4.1 + deb / AppImage）、本机打包脚本与 CI 构建；**本期不需要改任何 Rust 代码**（Linux 分支在 v6.7 已就位），真机构建与交互待验证（详见 [docs/linux-porting.md](docs/linux-porting.md)）。
-> 其余 1 端（Android）已完成工程结构与部分配置，尚未完成构建和交互验证。
+> **Android** 已完成工程结构、构建脚本与注入脚本集成，本机已产出 debug / release（未签名）APK，真机交互验证待完成（详见 [docs/android-porting.md](docs/android-porting.md)）。
 > 本项目不规划 iOS，也不发布应用商店版本。
 
 ## 架构
@@ -283,18 +283,19 @@ scripts/build-linux.sh -Bundles appimage     # 只出 AppImage
 
 - [x] macOS 桌面 PoC：登录、笔记列表、编辑器
 - [x] 签到 + 空间状态嵌入原生头像菜单
-- [x] 推广入口 / 账号项清理，展开型与紧凑型侧栏适配
+- [x] 推广入口 / 账号项清理，展开型与紧凑型侧栏适配（含紧凑侧栏设置入口）
 - [x] Markdown 默认预览
+- [x] 增强功能设置面板（Markdown 预览锁定 / 额外签到入口开关）
 - [x] 登录页白卡片 + 第三方登录独立窗口
 - [x] 启动、菜单、登录页无闪烁
-- [x] HarmonyOS（ArkTS + ArkWeb 原生壳）开发，构建出签名 HAP
+- [x] HarmonyOS（ArkTS + ArkWeb 原生壳）开发与真机部署验证
 - [x] Linux（WebKitGTK 4.1）打包配置 + 构建脚本 + CI（deb / AppImage，代码零改动）
 - [ ] Linux（WebKitGTK）真机验证：配置/CI 就绪，产物生成与交互待完成
-- [ ] Windows（WebView2）PoC：配置/CI 就绪，真机验证待完成
-- [ ] Android（System WebView）PoC
-- [x] HarmonyOS 真机部署与交互验证
-- [ ] 站外链接改用系统默认浏览器打开
-- [ ] 多平台 CI 构建与签名发布
+- [ ] Windows（WebView2）真机验证：配置/CI 就绪，产物生成与交互待完成
+- [ ] Android（System WebView）真机验证：工程与 debug APK 就绪，交互待验证
+- [x] 站外链接改用系统默认浏览器打开（HarmonyOS `onLoadIntercept`、Android `shouldOverrideUrlLoading`；**桌面端待实现**）
+- [ ] 桌面端站外链接拦截：macOS / Windows / Linux 尚未做 `on_navigation` + opener
+- [ ] 正式签名发布：Windows 代码签名 / macOS 公证 / 版本 tag（当前产物均未签名）
 
 ## 隐私
 
