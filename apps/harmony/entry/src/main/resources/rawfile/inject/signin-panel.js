@@ -293,21 +293,41 @@
     requestAnimationFrame(tick);
   })();
 
-  // ---------- 强制 MD 文件恒为「预览模式」----------
-  // 逆向 bundle：MD 模式存 localStorage["md_mode"]，枚举 "1"=分屏编辑 "2"=所见即所得 "3"=预览(View)。
-  // resetEditorMode() 在每次打开 MD 时执行 localStorage.getItem("md_mode") 决定模式，
-  // 所以记住了上次模式。劫持 getItem→恒返回 "3"、setItem→恒写入 "3"，全链路锁定预览。
-  // 副作用：当前会话里手动切换模式写入的 md_mode 被强制为 "3"，下次打开必然预览（这正是需求）。
-  (function forceMdPreviewMode() {
+  // ---------- 增强功能设置：持久化开关（预览锁定默认开、额外签到默认关）----------
+  // 只存布尔开关，不读/存/上报任何账号、Cookie、URL 值。
+  var SETTINGS = (function () {
+    var K_LOCK = '__ynoteLockPreview';
+    var K_EXTRA = '__ynoteExtraCheckin';
+    function getRaw(k, dflt) {
+      try {
+        var v = window.localStorage.getItem(k);
+        return v === null ? dflt : v;
+      } catch (e) { return dflt; }
+    }
+    function setRaw(k, v) {
+      try { window.localStorage.setItem(k, String(v)); } catch (e) {}
+    }
+    return {
+      lockPreview: function () { return getRaw(K_LOCK, '1') !== '0'; },
+      setLockPreview: function (v) { setRaw(K_LOCK, v ? '1' : '0'); },
+      extraCheckin: function () { return getRaw(K_EXTRA, '0') === '1'; },
+      setExtraCheckin: function (v) { setRaw(K_EXTRA, v ? '1' : '0'); }
+    };
+  })();
+
+  // MD 预览锁定：开关开启时只拦截 md_mode 一个 key；关闭后恢复原生存取。
+  (function previewLockBySetting() {
     var KEY = 'md_mode', VIEW = '3';
+    var origGet = Storage.prototype.getItem;
+    var origSet = Storage.prototype.setItem;
     try {
-      var origGet = Storage.prototype.getItem;
       Storage.prototype.getItem = function (k) {
-        return (k === KEY) ? VIEW : origGet.call(this, k);
+        if (k === KEY && SETTINGS.lockPreview()) return VIEW;
+        return origGet.call(this, k);
       };
-      var origSet = Storage.prototype.setItem;
       Storage.prototype.setItem = function (k, v) {
-        return origSet.call(this, k, (k === KEY ? VIEW : v));
+        if (k === KEY && SETTINGS.lockPreview()) v = VIEW;
+        return origSet.call(this, k, v);
       };
     } catch (e) {}
   })();
@@ -549,14 +569,41 @@
     return await r2.json();
   }
 
+  // ---------- 额外签到（看视频领空间，method=reward）----------
+  // 只在用户显式点击时调用；不自动、不静默。默认关闭且带风险提示。
+  var REWARD_PARAMS = 'businessType=ADVERT_VIDEO&businessCode=151';
+  async function getRewardStatus() {
+    var q = REWARD_PARAMS + '&device_type=' + encodeURIComponent(YNOTE_PLATFORM.dt)
+      + '&cstk=' + encodeURIComponent(cstk());
+    var r = await fetch('/yws/mapi/user?method=reward&' + q, { method: 'GET', credentials: 'include' });
+    var d = await r.json();
+    if (d && d.data && typeof d.data.rewarded === 'number') return d.data.rewarded;
+    return d && typeof d.rewarded === 'number' ? d.rewarded : null;
+  }
+  async function claimReward() {
+    var q = REWARD_PARAMS + '&cstk=' + encodeURIComponent(cstk());
+    var r = await fetch('/yws/mapi/user?method=reward&' + q, {
+      method: 'POST', credentials: 'include',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: ''
+    });
+    return await r.json();
+  }
+
   // ---------- 状态 ----------
-  var state = { signed: null, space: null, msg: '' };
+  var state = { signed: null, space: null, msg: '', rewarded: null };
   function refreshState() {
     state.space = probeSpace();
     getSignStatus().then(function (st) {
       state.signed = st && st.isSignIn === 1;
       updateBlock(); // 若菜单正展开，刷新显示
     }).catch(function () { state.signed = null; });
+    if (SETTINGS.extraCheckin()) {
+      getRewardStatus().then(function (v) {
+        if (state.rewarded !== v) { state.rewarded = v; updateBlock(); }
+      }).catch(function () { state.rewarded = null; });
+    } else {
+      state.rewarded = null;
+    }
   }
 
   // ---------- 插入原生菜单 ----------
@@ -655,9 +702,22 @@
       'padding:5px;color:#fff;font-size:12px;' + btnStyle + '"' +
       (state.signed ? ' disabled' : '') + '>' + label + '</button>';
 
+    // 额外签到：仅在设置开启时显示；默认关闭 + 风险提示。
+    var extraHtml = '';
+    if (SETTINGS.extraCheckin()) {
+      var rewardLabel = state.rewarded === 1 ? '今日已领取' : (state.rewarded === null ? '查询额外签到…' : '额外签到 +1MB');
+      var rewardDisabled = (state.rewarded === 1 || state.rewarded === null || !state.signed);
+      extraHtml =
+        '<div style="font-size:10px;color:#e67e22;margin-top:7px;line-height:1.4">⚠ 额外签到绕过官方广告流程，有账号风险，请谨慎使用</div>'
+        + '<button type="button" data-ynote-reward="1" style="margin-top:5px;width:100%;border:0;border-radius:4px;'
+        + 'padding:5px;color:#fff;font-size:12px;'
+        + (rewardDisabled ? 'background:' + T.btnOff + ';cursor:default' : 'background:#f39c12;cursor:pointer') + '"'
+        + (rewardDisabled ? ' disabled' : '') + '>' + rewardLabel + '</button>';
+    }
+
     var msgHtml = state.msg ? '<div style="font-size:11px;color:' + T.msg + ';margin-top:5px">' + escapeHtml(state.msg) + '</div>' : '';
 
-    li.innerHTML = nameHtml + spaceHtml + btnHtml + msgHtml;
+    li.innerHTML = nameHtml + spaceHtml + btnHtml + extraHtml + msgHtml;
     return li;
   }
 
@@ -671,7 +731,8 @@
   function blockSig() {
     var s = state;
     var spacePart = s.space ? (s.space.name || '') + '|' + (s.space.used || 0) + '|' + (s.space.total || 0) : '';
-    return [s.signed, s.msg || '', spacePart, isDarkTheme() ? 'd' : 'l'].join('~~');
+    return [s.signed, s.msg || '', spacePart, s.rewarded,
+      SETTINGS.extraCheckin() ? 'x' : '-', isDarkTheme() ? 'd' : 'l'].join('~~');
   }
 
   function updateBlock() {
@@ -697,6 +758,28 @@
   }
 
   function onCheckinClick(e) {
+    var rewardBtn = e.target.closest ? e.target.closest('[data-ynote-reward]') : null;
+    if (rewardBtn) {
+      if (rewardBtn.disabled) return;
+      e.preventDefault();
+      e.stopPropagation();
+      rewardBtn.disabled = true;
+      rewardBtn.textContent = '领取中…';
+      claimReward().then(function (res) {
+        if (res && res.success === 1) {
+          state.rewarded = 1;
+          state.msg = '额外签到成功 +' + fmtMB(res.space || 1048576);
+          if (state.space && res.space) state.space.total += Number(res.space);
+        } else {
+          state.msg = '额外签到：' + JSON.stringify(res).slice(0, 40);
+        }
+        updateBlock();
+      }).catch(function () {
+        state.msg = '额外签到失败';
+        updateBlock();
+      });
+      return;
+    }
     var btn = e.target.closest ? e.target.closest('[data-ynote-checkin]') : null;
     if (!btn || btn.disabled) return;
     e.preventDefault();
@@ -873,12 +956,157 @@
     }
   }
 
+  // ---------- 增强功能设置（左侧栏入口 + 面板）----------
+  // 严格锚点：只认可见的「回收站/垃圾箱/Trash」整行，且所在容器足够大才注入。
+  // 找不到锚点就宁可不显示，避免旧版把入口插进最左侧窄栏的问题。
+  var SETTINGS_ID = '__ynotePowerSettings';
+  var SETTINGS_PANEL_ID = '__ynotePowerSettingsPanel';
+  var SETTINGS_SVG = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" '
+    + 'stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+    + '<circle cx="12" cy="12" r="3"></circle>'
+    + '<path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06A1.7 1.7 0 0 0 15 19.4a1.7 1.7 0 0 0-1 1.56V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 9 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.56-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06-.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.56V3a2 2 0 1 1 4 0v.09A1.7 1.7 0 0 0 15 4.6a1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l.06.06A1.7 1.7 0 0 0 19.4 9v.09a1.7 1.7 0 0 0 1.56 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1z"></path>'
+    + '</svg>';
+
+  function isOwnedSettingsNode(node) {
+    while (node && node.nodeType === 1) {
+      if (node.id === SETTINGS_ID || node.id === SETTINGS_PANEL_ID) return true;
+      if (node.dataset && node.dataset.ynoteSettingsOwned === '1') return true;
+      node = node.parentNode;
+    }
+    return false;
+  }
+  function markOwnedSettings(node) {
+    if (node && node.dataset) node.dataset.ynoteSettingsOwned = '1';
+    return node;
+  }
+  function findTrashRow() {
+    var roots = document.querySelectorAll('[class*="sidebar"],[class*="side-bar"]');
+    for (var r = 0; r < roots.length; r++) {
+      var root = roots[r];
+      var rect = root.getBoundingClientRect();
+      // 旧版用 40px 宽度门槛，误插最左窄栏；这里只认真正的侧栏主体。
+      if (rect.width < 150 || rect.height < 300) continue;
+      var leaves = root.querySelectorAll('a,button,li,span,div');
+      for (var i = 0; i < leaves.length; i++) {
+        var leaf = leaves[i];
+        if (leaf.children.length || isOwnedSettingsNode(leaf)) continue;
+        var text = (leaf.textContent || '').replace(/\s+/g, '');
+        if (text !== '回收站' && text !== '垃圾箱' && text !== 'Trash') continue;
+        var lr = leaf.getBoundingClientRect();
+        if (lr.width === 0 || lr.height === 0) continue;
+        var row = leaf;
+        for (var d = 0; d < 6 && row && row !== root; d++) {
+          var rr = row.getBoundingClientRect();
+          if (rr.width >= 120 && rr.height >= 24 && rr.height <= 60 && row.parentElement) return row;
+          row = row.parentElement;
+        }
+      }
+    }
+    return null;
+  }
+  function panelHtml() {
+    return '<div data-ynote-settings-drag="1" style="display:flex;align-items:center;justify-content:space-between;'
+      + 'margin:-16px -16px 12px;padding:12px 16px 0;cursor:move;user-select:none;'
+      + 'border-radius:10px 10px 0 0;">'
+      + '<strong style="font-size:15px">增强功能设置</strong>'
+      + '<button type="button" data-ynote-settings-close="1" style="border:0;background:transparent;'
+      + 'font-size:18px;cursor:pointer;color:inherit">×</button></div>'
+      + '<label style="display:flex;align-items:center;gap:8px;margin:10px 0;cursor:pointer">'
+      + '<input type="checkbox" data-ynote-setting="lock"' + (SETTINGS.lockPreview() ? ' checked' : '') + '>'
+      + '<span>锁定 Markdown 预览模式</span></label>'
+      + '<div style="font-size:11px;opacity:.7;margin:-6px 0 14px 24px">开启后始终以预览模式打开 Markdown</div>'
+      + '<label style="display:flex;align-items:center;gap:8px;margin:10px 0;cursor:pointer">'
+      + '<input type="checkbox" data-ynote-setting="extra"' + (SETTINGS.extraCheckin() ? ' checked' : '') + '>'
+      + '<span>额外签到入口（默认关闭）</span></label>'
+      + '<div style="font-size:11px;color:#e67e22;margin:0 0 10px 24px;line-height:1.5">'
+      + '⚠ 额外签到会绕过官方广告流程，有账号风险；开启后仍需手动点击才会领取。</div>'
+      ;
+  }
+  function openSettingsPanel() {
+    var old = document.getElementById(SETTINGS_PANEL_ID);
+    if (old) { old.remove(); return; }
+    var panel = markOwnedSettings(document.createElement('div'));
+    panel.id = SETTINGS_PANEL_ID;
+    // 定位样式必须放在 panel 本体（旧下载面板的做法）：内层再包定位 div 会导致 left/top 改不到元素。
+    panel.setAttribute('style',
+      'position:fixed;z-index:2147483647;left:0;top:0;'
+      + 'width:340px;max-width:calc(100vw - 48px);'
+      + 'background:var(--bg-body,#fff);color:var(--text-primary,#333);'
+      + 'border:1px solid var(--border-color,#ddd);border-radius:10px;box-shadow:0 12px 36px rgba(0,0,0,.22);'
+      + 'padding:16px;font-family:inherit;font-size:13px;');
+    panel.innerHTML = panelHtml();
+    document.body.appendChild(panel);
+    // 默认居中：用真实渲染尺寸算中心。拖动沿用旧版「正在下载」面板的可行写法。
+    var box = panel.getBoundingClientRect();
+    panel.style.left = Math.max(0, (window.innerWidth - box.width) / 2) + 'px';
+    panel.style.top = Math.max(0, (window.innerHeight - box.height) / 2) + 'px';
+    var drag = panel.querySelector('[data-ynote-settings-drag]');
+    if (drag) drag.addEventListener('mousedown', function (e) {
+      if (e.target.getAttribute && e.target.getAttribute('data-ynote-settings-close')) return;
+      e.preventDefault();
+      var startX = e.clientX, startY = e.clientY, box = panel.getBoundingClientRect();
+      var ox = box.left, oy = box.top;
+      function move(ev) {
+        panel.style.left = Math.max(0, Math.min(window.innerWidth - box.width, ox + ev.clientX - startX)) + 'px';
+        panel.style.top = Math.max(0, Math.min(window.innerHeight - 40, oy + ev.clientY - startY)) + 'px';
+      }
+      function up() {
+        document.removeEventListener('mousemove', move);
+        document.removeEventListener('mouseup', up);
+      }
+      document.addEventListener('mousemove', move);
+      document.addEventListener('mouseup', up);
+    });
+    panel.addEventListener('change', function (e) {
+      var key = e.target && e.target.getAttribute && e.target.getAttribute('data-ynote-setting');
+      if (key === 'lock') {
+        SETTINGS.setLockPreview(!!e.target.checked);
+        try { window.localStorage.setItem('md_mode', e.target.checked ? '3' : '1'); } catch (err) {}
+      } else if (key === 'extra') {
+        SETTINGS.setExtraCheckin(!!e.target.checked);
+        if (!e.target.checked) { state.rewarded = null; updateBlock(); }
+        else { refreshState(); }
+      }
+    });
+  }
+  function injectSettingsEntry() {
+    if (location.href.indexOf('/signIn') !== -1) return;
+    var existing = document.getElementById(SETTINGS_ID);
+    var row = findTrashRow();
+    if (!row || !row.parentNode) {
+      if (existing) existing.remove();
+      return;
+    }
+    var parent = row.parentNode;
+    if (existing && existing.parentNode === parent && existing.previousSibling === row) {
+      existing.setAttribute('title', '增强功能设置');
+      return;
+    }
+    if (existing) existing.remove();
+    var entry = markOwnedSettings(document.createElement('div'));
+    entry.id = SETTINGS_ID;
+    entry.className = row.className || '';
+    entry.setAttribute('role', 'button');
+    entry.setAttribute('title', '增强功能设置');
+    entry.style.cssText = row.style.cssText
+      + ';display:flex;align-items:center;box-sizing:border-box;width:100%;height:36px;'
+      + 'line-height:36px;cursor:pointer;';
+    entry.innerHTML = SETTINGS_SVG + '<span style="margin-left:8px">增强功能设置</span>';
+    entry.addEventListener('click', function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      openSettingsPanel();
+    });
+    parent.insertBefore(entry, row.nextSibling);
+  }
+
   function init() {
     if (!document.body) { setTimeout(init, 50); return; }
     hidePromos();
     hideAccountItem();
     tidyLoginPage();
     injectNavButtons();
+    injectSettingsEntry();
     // 签到状态依赖 cstk/cookie 就绪，首次延后 1.5s；logo/隐藏外围不等它。
     setTimeout(refreshState, 1500);
     setInterval(refreshState, 60000);
@@ -894,6 +1122,7 @@
       hideAccountItem();
       tidyLoginPage();
       injectNavButtons();
+      injectSettingsEntry();
       // 防止官方脚本把 document.title 改回去（仅卡片档：桌面 Overlay 标题栏会显示文字）。
       // 运行时读当前模式，切到官方档后不再清空，标题恢复官方值。
       if (isCard() && location.href.indexOf('/signIn') !== -1 && document.title !== '') {
@@ -912,8 +1141,18 @@
     // 低频兜底：DOM 静止时 observer 不触发；500ms 校准一次，幂等无副作用。
     setInterval(applyAll, 500);
 
-    // 事件委托：签到按钮点击
-    document.addEventListener('click', onCheckinClick, true);
+    // 事件委托：签到按钮、额外签到、设置面板关闭按钮
+    document.addEventListener('click', function (e) {
+      var close = e.target.closest ? e.target.closest('[data-ynote-settings-close]') : null;
+      if (close) {
+        e.preventDefault();
+        e.stopPropagation();
+        var p = document.getElementById(SETTINGS_PANEL_ID);
+        if (p) p.remove();
+        return;
+      }
+      onCheckinClick(e);
+    }, true);
   }
 
   // 尽早初始化：早期 CSS 已在文档创建时隐藏外围，logo 由 MutationObserver
