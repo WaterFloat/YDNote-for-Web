@@ -2,7 +2,7 @@
 //
 // 行为对齐 v6.3 macOS 菜单栏图标：
 //   - 仅「已登录」状态挂载图标；未登录移除，避免留下无法找回的进程。
-//   - 左键点击 / 菜单「显示主窗口」：唤回窗口并置前。
+//   - 左键点击 / 右键点击：唤出菜单；菜单「显示主窗口」唤回窗口并置前。
 //   - 菜单「退出」：真正退出应用。
 //   - 关闭窗口：拦截关闭 → 隐藏到托盘（已登录时），未登录直接退出。
 //
@@ -13,7 +13,7 @@
 
 use tauri::{
     menu::{Menu, MenuItem},
-    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+    tray::TrayIconBuilder,
     AppHandle, Manager,
 };
 
@@ -54,27 +54,11 @@ fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
 
     let builder = builder
         .menu(&menu)
-        // 左键点击直接唤回窗口，不弹菜单（菜单仍可右键打开）。
-        // 注：Linux 不支持该属性（左键行为由 DE 决定），最多退化为左键弹菜单。
-        .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {
             "show" => show_main_window(app),
             "quit" => app.exit(0),
             _ => {}
-        })
-        .on_tray_icon_event(|tray, event| {
-            if let TrayIconEvent::Click {
-                button: MouseButton::Left,
-                button_state: MouseButtonState::Up,
-                ..
-            } = event
-            {
-                show_main_window(tray.app_handle());
-            }
         });
-
-    #[cfg(target_os = "macos")]
-    let builder = builder.title("YDNote for Web");
 
     let _tray = builder.build(app)?;
     Ok(())

@@ -14,9 +14,9 @@ use tray::sync_tray_for_login;
 const YOUDAO_URL: &str = "https://note.youdao.com/web/";
 
 /// 根据 window 当前 URL 应用对应窗口布局，然后 show。
-/// 登录页立即切卡片尺寸；主界面（/web/）延迟 400ms 再确认——
-/// 因为未登录时 /web/ 会 301 跳到 /signIn/，若立即按 /web/ 切大窗口会闪一下 1280×800。
-/// 延迟后若 URL 仍是 /web/（已登录会话）才切大窗口；期间跳到 signIn 则不切。
+/// 登录页立即切卡片尺寸；主界面（/web/）立即按大窗口显示——
+/// 冷启动已由 Cookie 预检判定是否走大窗口，URL 到 /web/ 即视为已登录，无需再延迟 400ms。
+/// 若 Cookie 失效导致 /web/ 301 到 /signIn/，随后 on_page_load 会按登录页切回卡片。
 #[cfg(desktop)]
 fn apply_window_layout(window: tauri::WebviewWindow) {
     let url = match window.url() {
@@ -32,25 +32,12 @@ fn apply_window_layout(window: tauri::WebviewWindow) {
         // 未登录：不显示托盘/菜单栏图标（若此前已登录则移除）。
         sync_tray_for_login(window.app_handle(), false);
     } else if is_main_url(&url) {
-        let w = window.clone();
-        std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_millis(400));
-            let w2 = w.clone();
-            let _ = w.run_on_main_thread(move || {
-                let still_logged_in = w2
-                    .url()
-                    .map(|u| is_logged_in_url(&u.to_string()))
-                    .unwrap_or(false);
-                if still_logged_in {
-                    let _ = w2.set_resizable(true);
-                    let _ = w2.set_size(tauri::Size::Logical(tauri::LogicalSize::new(MAIN_W, MAIN_H)));
-                    let _ = w2.center();
-                    let _ = w2.show();
-                    // 已登录（稳定停在 /web/）：显示托盘/菜单栏图标。
-                    sync_tray_for_login(w2.app_handle(), true);
-                }
-            });
-        });
+        let _ = window.set_resizable(true);
+        let _ = window.set_size(tauri::Size::Logical(tauri::LogicalSize::new(MAIN_W, MAIN_H)));
+        let _ = window.center();
+        let _ = window.show();
+        // 已登录（稳定停在 /web/）：显示托盘/菜单栏图标。
+        sync_tray_for_login(window.app_handle(), true);
     }
 }
 
@@ -87,12 +74,31 @@ fn is_main_url(url: &str) -> bool {
     url.contains("note.youdao.com/web")
 }
 
-/// URL 是否代表登录状态（未登录时 /web/ 会 301 到 /signIn/，
-/// 只有稳定停在 /web/ 才算真正登录）。
-#[cfg(desktop)]
-fn is_logged_in_url(url: &str) -> bool {
-    !is_signin_url(url) && is_main_url(url)
+/// 桌面端快速判断“本机很可能已登录”：从 WKWebView 持久化 Cookie 文件中只查
+/// 登录 Cookie 的**名称是否存在**，不读取、不保存、不输出 Cookie 值。
+/// 用于冷启动时直接按大窗口载入 /web/，省去“登录卡片小窗 → 跳 /web/ 后再放大”
+/// 的等待；若 Cookie 实际失效，页面会 301 到 /signIn/，on_page_load 会切回登录卡片。
+#[cfg(target_os = "macos")]
+fn has_ynote_login_cookie() -> bool {
+    const LOGIN_COOKIE_NAMES: [&str; 4] = ["YNOTE_CSTK", "P_INFO", "YNOTE_SESS", "YNOTE_LOGIN"];
+    // WKWebView 的 Cookie 由 WebKit 写到 ~/Library/HTTPStorages/<bundle-id>.binarycookies。
+    // 二进制格式按块存储，但 Cookie 名称以 ASCII 明文写入，因此只做名称子串匹配。
+    let home = std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default());
+    let path = home
+        .join("Library/HTTPStorages/com.dudu.ydnote.binarycookies");
+    if let Ok(bytes) = std::fs::read(&path) {
+        if LOGIN_COOKIE_NAMES
+            .iter()
+            .any(|n| bytes.windows(n.len()).any(|w| w == n.as_bytes()))
+        {
+            return true;
+        }
+    }
+    false
 }
+
+#[cfg(all(desktop, not(target_os = "macos")))]
+fn has_ynote_login_cookie() -> bool { false }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -101,15 +107,19 @@ pub fn run() {
             // 桌面端：创建加载有道网页的窗口，并注入隐藏推广块的脚本。
             #[cfg(desktop)]
             {
-                let url: WebviewUrl = WebviewUrl::External(YOUDAO_URL.parse().unwrap());
+                let youdao_url: tauri::Url = YOUDAO_URL.parse().unwrap();
+                // 冷启动若本机已有登录 Cookie，直接按大窗口载入 /web/，避免先走卡片小窗再放大。
+                let start_main = has_ynote_login_cookie();
+                let url: WebviewUrl = WebviewUrl::External(youdao_url.clone());
                 let app_handle = app.handle().clone();
                 let win_counter = std::sync::atomic::AtomicU32::new(0);
                 let mut builder = WebviewWindowBuilder::new(app, "main", url)
                     .title("")
-                    // 初始尺寸直接用登录卡片尺寸：未登录是绝大多数启动场景，
-                    // 避免「先 1280×800 大窗口 → 再缩成 451×808 卡片」的闪现。
-                    // 已登录会话由 on_page_load(Finished) 再放大到主界面尺寸。
-                    .inner_size(LOGIN_W, LOGIN_H)
+                    // 未登录：登录卡片尺寸；已登录（Cookie 存在）：直接大窗口，跳过卡片。
+                    .inner_size(
+                        if start_main { MAIN_W } else { LOGIN_W },
+                        if start_main { MAIN_H } else { LOGIN_H },
+                    )
                     .min_inner_size(400.0, 400.0)
                     // 初始隐藏：等 on_page_load 按目标页切好尺寸后再显示。
                     .visible(false)
