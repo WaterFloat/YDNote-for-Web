@@ -29,7 +29,7 @@ use tauri::{
 pub const MAIN_TRAY_ID: &str = "main-tray";
 pub const POPOVER_LABEL: &str = "tray-popover";
 const POPOVER_EVENT: &str = "tray-popover-state";
-const POPOVER_W: f64 = 320.0;
+const POPOVER_W: f64 = 240.0;
 const POPOVER_H: f64 = 252.0;
 
 /// 注入脚本通过 `tray_state` 命令推送的菜单状态（字段名与 JS 端 camelCase 对齐）。

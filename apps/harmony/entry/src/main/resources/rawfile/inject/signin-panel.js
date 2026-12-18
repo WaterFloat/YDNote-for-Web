@@ -469,6 +469,10 @@
             // 后续响应补齐字段
             if (d.nn && !capturedUser.name) capturedUser.name = d.nn;
             if (d.uid && !capturedUser.uid) capturedUser.uid = d.uid;
+            if (d.q || d.u) {
+              if (d.q) capturedUser.total = Number(d.q) || 0;
+              if (d.u) capturedUser.used = Number(d.u) || 0;
+            }
             if ('is_vip' in d || 'is_svip' in d || 'userType' in d)
               capturedUser.is_vip = vipFromMeta(d);
             if (typeof d.password === 'string' && capturedUser.hasPassword === undefined)

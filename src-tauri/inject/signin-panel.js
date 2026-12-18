@@ -466,7 +466,13 @@
               hasPassword: typeof d.password === 'string' ? d.password.length > 0 : undefined
             };
           } else {
-            // 后续响应补齐字段
+            // 后续响应刷新用量与额度（头像菜单与托盘卡片共用这份数据，不能冻结在首次捕获值）
+            if (d.q || d.u) {
+              if (d.q) capturedUser.total = Number(d.q) || 0;
+              if (d.u) capturedUser.used = Number(d.u) || 0;
+            }
+            // 用量到账后立即推给托盘面板，不等 60 秒轮询。
+            try { if (window.__ynoteTray) window.__ynoteTray.push(); } catch (e) {}
             if (d.nn && !capturedUser.name) capturedUser.name = d.nn;
             if (d.uid && !capturedUser.uid) capturedUser.uid = d.uid;
             if ('is_vip' in d || 'is_svip' in d || 'userType' in d)
