@@ -2,10 +2,12 @@
 //
 // 行为对齐 v6.3 macOS 菜单栏图标，并在 v6.17 扩展为「账号 / 空间 / 签到」菜单：
 //   - 仅「已登录」状态挂载图标；未登录移除，避免留下无法找回的进程。
-//   - macOS 左键点击：弹出透明无边框自定义面板，完整复刻头像菜单签到区块；
-//     右键点击 / Windows / Linux：唤出原生菜单，菜单「显示主窗口」唤回窗口并置前。
-//   - 账号 / 空间：由注入脚本通过 tray_state 命令推送；原生菜单与自定义面板同步。
-//   - 签到 / 额外签到：原生菜单与自定义面板都可操作，回到注入脚本执行，完成后推送新状态。
+//   - macOS 左键 / 右键点击：统一弹出同一张透明无边框自定义面板（完整复刻头像菜单签到区块），
+//     不再挂原生菜单，杜绝左右键两处实现各自维护导致信息不一致；
+//     Windows / Linux：仍用原生菜单，菜单「显示主窗口」唤回窗口并置前。
+//   - 账号 / 空间：由注入脚本通过 tray_state 命令推送，只更新自定义面板；
+//     Windows / Linux 额外同步原生菜单文案。
+//   - 签到 / 额外签到：面板按钮回到注入脚本执行，完成后推送新状态。
 //   - 菜单「退出」：真正退出应用。
 //   - 关闭窗口：拦截关闭 → 隐藏到托盘（已登录时），未登录直接退出。
 //
@@ -20,11 +22,12 @@ use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 use tauri::{
-    menu::{CheckMenuItem, IsMenuItem, Menu, MenuItem, PredefinedMenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Position, Size, WebviewUrl,
     WebviewWindowBuilder,
 };
+#[cfg(not(target_os = "macos"))]
+use tauri::menu::{CheckMenuItem, IsMenuItem, Menu, MenuItem, PredefinedMenuItem};
 
 pub const MAIN_TRAY_ID: &str = "main-tray";
 pub const POPOVER_LABEL: &str = "tray-popover";
@@ -60,6 +63,7 @@ pub struct TrayState {
 
 /// 托盘菜单的运行时句柄，供 `tray_state` 命令增量更新。
 pub struct TrayMenuState {
+    #[cfg(not(target_os = "macos"))]
     pub menu: Mutex<Option<TrayMenu>>,
     pub state: Mutex<TrayState>,
 }
@@ -67,6 +71,7 @@ pub struct TrayMenuState {
 impl Default for TrayMenuState {
     fn default() -> Self {
         Self {
+            #[cfg(not(target_os = "macos"))]
             menu: Mutex::new(None),
             state: Mutex::new(TrayState::default()),
         }
@@ -74,6 +79,7 @@ impl Default for TrayMenuState {
 }
 
 /// 一次建好的托盘菜单及其可变菜单项句柄。
+#[cfg(not(target_os = "macos"))]
 pub struct TrayMenu {
     pub menu: Menu<tauri::Wry>,
     pub account: MenuItem<tauri::Wry>,
@@ -97,6 +103,7 @@ pub fn show_main_window(app: &AppHandle) {
     }
 }
 
+#[cfg(not(target_os = "macos"))]
 fn fmt_gb(bytes: u64) -> String {
     if bytes == 0 {
         return "0 GB".to_string();
@@ -104,6 +111,7 @@ fn fmt_gb(bytes: u64) -> String {
     format!("{:.1} GB", bytes as f64 / 1024.0 / 1024.0 / 1024.0)
 }
 
+#[cfg(not(target_os = "macos"))]
 fn account_text(st: &TrayState) -> String {
     let name = if st.name.is_empty() {
         "有道云笔记".to_string()
@@ -117,10 +125,12 @@ fn account_text(st: &TrayState) -> String {
     }
 }
 
+#[cfg(not(target_os = "macos"))]
 fn space_text(st: &TrayState) -> String {
     format!("空间：{} / {}", fmt_gb(st.used), fmt_gb(st.total))
 }
 
+#[cfg(not(target_os = "macos"))]
 fn checkin_text(st: &TrayState) -> String {
     if st.signed {
         "已签到".to_string()
@@ -129,6 +139,7 @@ fn checkin_text(st: &TrayState) -> String {
     }
 }
 
+#[cfg(not(target_os = "macos"))]
 fn reward_text(st: &TrayState) -> String {
     if !st.extra {
         return "额外签到（设置中关闭）".to_string();
@@ -141,7 +152,7 @@ fn reward_text(st: &TrayState) -> String {
 }
 
 /// 构建托盘菜单（结构一次建好，后续只做增量更新）。
-#[cfg(desktop)]
+#[cfg(all(desktop, not(target_os = "macos")))]
 fn build_menu(app: &AppHandle<tauri::Wry>, st: &TrayState) -> tauri::Result<TrayMenu> {
     // 账号 / 空间为纯展示项，置为不可点击，避免用户误触无反应。
     let account = MenuItem::with_id(app, "account", account_text(st), false, None::<&str>)?;
@@ -183,6 +194,7 @@ fn build_menu(app: &AppHandle<tauri::Wry>, st: &TrayState) -> tauri::Result<Tray
 }
 
 /// 按最新状态增量更新菜单项文案 / 勾选 / 可用性。
+#[cfg(not(target_os = "macos"))]
 fn update_menu(tm: &TrayMenu, st: &TrayState) -> tauri::Result<()> {
     tm.account.set_text(account_text(st))?;
     tm.space.set_text(space_text(st))?;
@@ -198,6 +210,7 @@ fn update_menu(tm: &TrayMenu, st: &TrayState) -> tauri::Result<()> {
 /// 注入脚本推送菜单状态 → 更新托盘菜单。
 #[tauri::command]
 pub fn tray_state(app: AppHandle<tauri::Wry>, state: TrayState) {
+    #[cfg(not(target_os = "macos"))]
     if let Ok(guard) = app.state::<TrayMenuState>().menu.lock() {
         if let Some(tm) = guard.as_ref() {
             if let Err(e) = update_menu(tm, &state) {
@@ -228,20 +241,38 @@ pub fn tray_get_state(app: AppHandle<tauri::Wry>) -> TrayState {
 #[tauri::command]
 pub fn tray_fetch_state(app: AppHandle<tauri::Wry>) {
     let Some(w) = app.get_webview_window("main") else { return };
-    // JS 表达式的结果由 Tauri 原生序列化为 JSON 字符串传入回调；
-    // snapshot() 返回普通对象，回调里直接就是对应 JSON，无需手工去壳。
-    let js = "try{(window.__ynoteTray&&window.__ynoteTray.snapshot&&window.__ynoteTray.snapshot())||null}catch(e){null}";
+    // 显式 JSON.stringify：WKWebView 会把结果再序列化成 JSON 字符串，
+    // 回包形如 "\"{...}\""，由 parse_snapshot 兼容处理。
+    let js = "try{JSON.stringify(window.__ynoteTray&&window.__ynoteTray.snapshot&&window.__ynoteTray.snapshot())||'null'}catch(e){'null'}";
     let app2 = app.clone();
     let _ = w.eval_with_callback(js, move |result| {
-        if result.is_empty() || result == "null" { return; }
-        if let Ok(st) = serde_json::from_str::<TrayState>(&result) {
-            if let Ok(guard) = app2.state::<TrayMenuState>().menu.lock() {
-                if let Some(tm) = guard.as_ref() { let _ = update_menu(tm, &st); }
-            }
-            if let Ok(mut guard) = app2.state::<TrayMenuState>().state.lock() { *guard = st.clone(); }
-            let _ = app2.emit_to(POPOVER_LABEL, POPOVER_EVENT, st);
+        let Some(st) = parse_snapshot(&result) else { return };
+        #[cfg(not(target_os = "macos"))]
+        if let Ok(guard) = app2.state::<TrayMenuState>().menu.lock() {
+            if let Some(tm) = guard.as_ref() { let _ = update_menu(tm, &st); }
         }
+        if let Ok(mut guard) = app2.state::<TrayMenuState>().state.lock() { *guard = st.clone(); }
+        let _ = app2.emit_to(POPOVER_LABEL, POPOVER_EVENT, st);
     });
+}
+
+/// 解析主窗口 snapshot 返回值。
+/// macOS WKWebView 会把对象结果序列化成 JSON 字符串传回，字段本身可能被再次
+/// 编码（形如 "\"{...}\""），这里两种形态都兼容。
+fn parse_snapshot(raw: &str) -> Option<TrayState> {
+    let t = raw.trim();
+    if t.is_empty() || t == "null" || t == "undefined" {
+        return None;
+    }
+    if let Ok(st) = serde_json::from_str::<TrayState>(t) {
+        return Some(st);
+    }
+    if let Ok(inner) = serde_json::from_str::<String>(t) {
+        if let Ok(st) = serde_json::from_str::<TrayState>(&inner) {
+            return Some(st);
+        }
+    }
+    None
 }
 
 /// 面板里的「签到 / 额外签到 / 显示主窗口 / 退出」。
@@ -308,6 +339,8 @@ fn toggle_popover(app: &AppHandle<tauri::Wry>, rect: Option<&tauri::Rect>) {
             return;
         }
         place_popover(app, rect);
+        // 复用已有面板时重新拉一次最新状态（面板不会因显示而重新加载页面）。
+        let _ = w.eval("window.__refresh&&window.__refresh()");
         let _ = w.show();
         let _ = w.set_focus();
         return;
@@ -362,6 +395,7 @@ fn eval_tray_action(app: &AppHandle<tauri::Wry>, action: &str) {
 /// 构建托盘图标。
 #[cfg(desktop)]
 fn setup_tray(app: &AppHandle<tauri::Wry>) -> tauri::Result<()> {
+    #[cfg(not(target_os = "macos"))]
     let tm = build_menu(app, &TrayState::default())?;
 
     // 图标：macOS 用模板图（icon_templated，系统自动深浅色反色）；
@@ -375,30 +409,20 @@ fn setup_tray(app: &AppHandle<tauri::Wry>) -> tauri::Result<()> {
     let builder = TrayIconBuilder::with_id(MAIN_TRAY_ID)
         .icon(tauri::image::Image::from_bytes(include_bytes!("../icons/32x32.png"))?);
 
-    // macOS 左键弹出自定义卡片（原生菜单无法复刻进度条 / 大按钮），
-    // 右键仍保留原生菜单作 fallback（显示主窗口 / 退出 / 签到等）。
+    // macOS 左右键统一弹出同一张自定义卡片（原生菜单无法复刻进度条 / 大按钮），
+    // 不再挂原生菜单：两处实现合一，以后改样式/信息只改 tray-popover.html 一处。
     #[cfg(target_os = "macos")]
-    let builder = builder
-        .menu(&tm.menu)
-        .show_menu_on_left_click(false)
-        .on_tray_icon_event(|tray, event| {
-            if let TrayIconEvent::Click {
-                button: MouseButton::Left,
-                button_state: MouseButtonState::Down,
-                rect,
-                ..
-            } = event
-            {
-                toggle_popover(tray.app_handle(), Some(&rect));
-            }
-        })
-        .on_menu_event(|app, event| match event.id().as_ref() {
-            "show" => show_main_window(app),
-            "quit" => app.exit(0),
-            "checkin" => eval_tray_action(app, "checkin"),
-            "reward" => eval_tray_action(app, "reward"),
-            _ => {}
-        });
+    let builder = builder.on_tray_icon_event(|tray, event| {
+        if let TrayIconEvent::Click {
+            button: MouseButton::Left | MouseButton::Right,
+            button_state: MouseButtonState::Down,
+            rect,
+            ..
+        } = event
+        {
+            toggle_popover(tray.app_handle(), Some(&rect));
+        }
+    });
 
     #[cfg(not(target_os = "macos"))]
     let builder = builder
@@ -413,6 +437,7 @@ fn setup_tray(app: &AppHandle<tauri::Wry>) -> tauri::Result<()> {
 
     let _tray = builder.build(app)?;
 
+    #[cfg(not(target_os = "macos"))]
     if let Ok(mut guard) = app.state::<TrayMenuState>().menu.lock() {
         *guard = Some(tm);
     }

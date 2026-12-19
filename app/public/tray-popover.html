@@ -161,12 +161,6 @@
         return internals.invoke(cmd, payload || {});
       }
 
-      function listen(event, handler) {
-        var internals = window.__TAURI_INTERNALS__;
-        if (!internals || typeof internals.listen !== "function") return;
-        internals.listen(event, handler).catch(function () {});
-      }
-
       function fmtGB(bytes) {
         var n = Number(bytes) || 0;
         return n ? (n / 1024 / 1024 / 1024).toFixed(1) + " GB" : "0 GB";
@@ -221,11 +215,26 @@
       }
 
       function refresh() {
-        // 让 Rust 通过 eval 从主窗口取回实时状态（与头像菜单同源），
-        // 取回后通过 tray-popover-state 事件驱动 render；同时读一次缓存兜底。
+        // 取数流程：
+        //   1) tray_fetch_state 让 Rust 用 eval_with_callback 到主窗口执行
+        //      snapshot()，拿到真实状态后写回 Rust 缓存（这条链路已验证可靠）；
+        //   2) 再读 tray_get_state 把缓存画出来。
+        // 不用事件 listen：Tauri v2 没有 __TAURI_INTERNALS__.listen，之前靠事件
+        // 收推送永远收不到，是面板一直显示 0 GB 的根因。
+        // eval 回包时间不确定，用有限次重读兜底（不长期轮询，避免后台空转）。
         invoke("tray_fetch_state").catch(function () {});
         invoke("tray_get_state").then(render).catch(function () {});
+        [250, 700, 1500, 2500].forEach(function (ms) {
+          setTimeout(function () {
+            // 主窗口可能刚启动还没注入好，重试一次取数再读缓存。
+            invoke("tray_fetch_state").catch(function () {});
+            invoke("tray_get_state").then(render).catch(function () {});
+          }, ms);
+        });
       }
+
+      // Rust 在复用已有面板窗口时调用，重新拉一次最新状态。
+      window.__refresh = refresh;
 
       document.getElementById("checkin").addEventListener("click", function () {
         invoke("tray_do_checkin").then(refresh).catch(function () {});
@@ -245,10 +254,6 @@
 
       window.addEventListener("blur", function () {
         invoke("tray_hide_popover").catch(function () {});
-      });
-
-      listen(POPOVER_EVENT, function (e) {
-        render(e && e.payload);
       });
 
       render(window.__YNOTE_TRAY_STATE__ || null);
