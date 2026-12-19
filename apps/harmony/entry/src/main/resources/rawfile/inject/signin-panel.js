@@ -625,6 +625,7 @@
       };
     }
     function push() { invoke('tray_state', payload()); }
+    function snapshot() { try { return payload(); } catch (e) { return null; } }
     function applyCheckin(res) {
       if (res && res.success === 1) {
         state.signed = true;
@@ -649,6 +650,7 @@
     }
     return {
       push: push,
+      snapshot: snapshot,
       checkin: function () {
         return doCheckin().then(applyCheckin).catch(function () {
           state.msg = '签到失败'; push(); updateBlock();

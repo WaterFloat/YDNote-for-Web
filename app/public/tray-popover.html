@@ -221,6 +221,9 @@
       }
 
       function refresh() {
+        // 让 Rust 通过 eval 从主窗口取回实时状态（与头像菜单同源），
+        // 取回后通过 tray-popover-state 事件驱动 render；同时读一次缓存兜底。
+        invoke("tray_fetch_state").catch(function () {});
         invoke("tray_get_state").then(render).catch(function () {});
       }
 

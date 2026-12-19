@@ -221,6 +221,29 @@ pub fn tray_get_state(app: AppHandle<tauri::Wry>) -> TrayState {
         .unwrap_or_default()
 }
 
+/// 面板主动向主窗口注入脚本取实时状态（头像菜单用的同一份数据）。
+/// 主窗口是 external 页面，注入脚本里的 __TAURI_INTERNALS__.invoke 可能被
+/// Tauri 拦截，tray_state 推不过来。这里由 Rust 用 eval_with_callback 直达
+/// 主窗口读回 JS 状态，再更新缓存/菜单并 emit 给面板，不依赖页面侧 IPC。
+#[tauri::command]
+pub fn tray_fetch_state(app: AppHandle<tauri::Wry>) {
+    let Some(w) = app.get_webview_window("main") else { return };
+    // JS 表达式的结果由 Tauri 原生序列化为 JSON 字符串传入回调；
+    // snapshot() 返回普通对象，回调里直接就是对应 JSON，无需手工去壳。
+    let js = "try{(window.__ynoteTray&&window.__ynoteTray.snapshot&&window.__ynoteTray.snapshot())||null}catch(e){null}";
+    let app2 = app.clone();
+    let _ = w.eval_with_callback(js, move |result| {
+        if result.is_empty() || result == "null" { return; }
+        if let Ok(st) = serde_json::from_str::<TrayState>(&result) {
+            if let Ok(guard) = app2.state::<TrayMenuState>().menu.lock() {
+                if let Some(tm) = guard.as_ref() { let _ = update_menu(tm, &st); }
+            }
+            if let Ok(mut guard) = app2.state::<TrayMenuState>().state.lock() { *guard = st.clone(); }
+            let _ = app2.emit_to(POPOVER_LABEL, POPOVER_EVENT, st);
+        }
+    });
+}
+
 /// 面板里的「签到 / 额外签到 / 显示主窗口 / 退出」。
 #[tauri::command]
 pub fn tray_do_checkin(app: AppHandle<tauri::Wry>) {

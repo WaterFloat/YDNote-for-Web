@@ -109,6 +109,7 @@ pub fn run() {
         builder = builder.invoke_handler(tauri::generate_handler![
             tray::tray_state,
             tray::tray_get_state,
+            tray::tray_fetch_state,
             tray::tray_do_checkin,
             tray::tray_do_reward,
             tray::tray_show_main,
