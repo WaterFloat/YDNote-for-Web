@@ -431,6 +431,25 @@
   var capturedUser = null;   // { total, used, name, uid, is_vip, hasPassword }
   var capturedPhone = null;  // { bound, account, tp }
 
+  // 捕获到 user meta 后立刻同步到头像菜单 / 托盘共用的 state.space。
+  // 之前只在 refreshState()（1.5s / 60s）里搬一次，重启后首屏常是 null，
+  // 导致托盘卡片读到 0GB/未签到。hook 安装早于 state 赋值，故做存在性判断。
+  function syncCapturedSpace(url) {
+    if (!capturedUser) return;
+    if (typeof state === 'undefined' || !state) return;
+    state.space = capturedUser;
+    if (typeof updateBlock === 'function') updateBlock();
+    try {
+      if (typeof TRAY_BRIDGE !== 'undefined' && TRAY_BRIDGE && typeof TRAY_BRIDGE.push === 'function')
+        TRAY_BRIDGE.push();
+    } catch (e) {}
+    // user meta 到位说明 cstk/cookie 已就绪，补一次当天签到状态查询。
+    // 排除 getSignStatus 自身响应，避免它若带 q/u 时递归。
+    if (typeof url !== 'string' || url.indexOf('method=getSignStatus') < 0) {
+      try { refreshSignStatus(); } catch (e) {}
+    }
+  }
+
   // 解析 VIP 状态：兼容 boolean / 数字 / 字符串（"0" 也是真值，不能直接 !!）。
   // 官方 bundle：vipInfo.is_vip = (userType !== NORM)，另有 is_svip；
   // getUserType() 返回 0=普通 1=VIP 2=SVIP。综合 is_vip/is_svip/userType 判断。
@@ -478,6 +497,9 @@
             if (typeof d.password === 'string' && capturedUser.hasPassword === undefined)
               capturedUser.hasPassword = d.password.length > 0;
           }
+          // 立刻把捕获到的空间数据同步给头像菜单/托盘共用 state，
+          // 并补查当天签到状态，不再等 1.5s / 60s 定时器。
+          syncCapturedSpace(url);
         }
       }
       // 2) 手机号：/login/acc/auth?method=getTpInfo → isCellphoneBound/cellphoneAccount
@@ -667,11 +689,7 @@
 
   function refreshState() {
     state.space = probeSpace();
-    getSignStatus().then(function (st) {
-      state.signed = st && st.isSignIn === 1;
-      TRAY_BRIDGE.push(); // 签到状态异步到账，这里同步给托盘菜单
-      updateBlock(); // 若菜单正展开，刷新显示
-    }).catch(function () { state.signed = null; });
+    refreshSignStatus();
     if (SETTINGS.extraCheckin()) {
       getRewardStatus().then(function (v) {
         if (state.rewarded !== v) { state.rewarded = v; TRAY_BRIDGE.push(); updateBlock(); }
@@ -680,6 +698,16 @@
       state.rewarded = null;
     }
     TRAY_BRIDGE.push(); // 同步给托盘菜单
+  }
+
+  // 查询当天签到状态：异步到账后同步给头像菜单和托盘。
+  // 抽出成独立函数，供 refreshState() 与捕获到 user meta 时共用。
+  function refreshSignStatus() {
+    getSignStatus().then(function (st) {
+      state.signed = st && st.isSignIn === 1;
+      TRAY_BRIDGE.push();
+      updateBlock();
+    }).catch(function () { state.signed = null; });
   }
 
   // ---------- 插入原生菜单 ----------
