@@ -74,6 +74,49 @@ fn is_main_url(url: &str) -> bool {
     url.contains("note.youdao.com/web")
 }
 
+/// 允许在 App 内（主窗口）导航的域后缀，与 Android / HarmonyOS 端白名单一致；
+/// 额外包含 126/127/163 域覆盖网易登录滑块验证码，避免 iframe 导航被误判为站外链接。
+#[cfg(desktop)]
+const ALLOWED_HOST_SUFFIXES: [&str; 12] = [
+    "youdao.com",
+    "nosdn.127.net",
+    "127.net",
+    "126.net",
+    "163.com",
+    "qq.com",
+    "weibo.com",
+    "weibo.cn",
+    "sina.com.cn",
+    "apple.com",
+    "alipay.com",
+    "dingtalk.com",
+];
+
+/// 主机名是否属于可在 App 内导航的白名单域（按域后缀匹配，防 `youdao.com.evil.com`）。
+#[cfg(desktop)]
+fn is_internal_host(host: &str) -> bool {
+    let lower = host.to_ascii_lowercase();
+    ALLOWED_HOST_SUFFIXES
+        .iter()
+        .any(|suffix| lower == *suffix || lower.ends_with(&format!(".{}", suffix)))
+}
+
+/// 站外链接：拉起系统默认浏览器，App 内保持原页面。
+/// 仅处理 http(s) 导航；打开失败时放行（退化为 App 内打开，避免链接点了没反应）。
+#[cfg(desktop)]
+fn should_allow_navigation(url: &tauri::Url) -> bool {
+    if url.scheme() != "http" && url.scheme() != "https" {
+        return true;
+    }
+    let Some(host) = url.host_str() else {
+        return true;
+    };
+    if is_internal_host(host) {
+        return true;
+    }
+    open::that(url.as_str()).is_err()
+}
+
 /// 桌面端快速判断“本机很可能已登录”：从 WKWebView 持久化 Cookie 文件中只查
 /// 登录 Cookie 的**名称是否存在**，不读取、不保存、不输出 Cookie 值。
 /// 用于冷启动时直接按大窗口载入 /web/，省去“登录卡片小窗 → 跳 /web/ 后再放大”
@@ -142,7 +185,10 @@ pub fn run() {
                     .min_inner_size(400.0, 400.0)
                     // 初始隐藏：等 on_page_load 按目标页切好尺寸后再显示。
                     .visible(false)
-                    .initialization_script(SIGNIN_PANEL_JS);
+                    .initialization_script(SIGNIN_PANEL_JS)
+                    // 主窗口内点击站外链接（非白名单域）时，交给系统默认浏览器打开，
+                    // App 内保持原页面不变。第三方登录弹窗（on_new_window）不受此限制。
+                    .on_navigation(should_allow_navigation);
 
                 // macOS：用标准 Visible 标题栏，系统原生负责窗口拖动。
                 // Overlay + External 页面下 JS→IPC 拖动有 currentEvent 时序问题，
@@ -236,4 +282,32 @@ pub fn run() {
         })
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[cfg(all(test, desktop))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn allows_internal_hosts() {
+        assert!(is_internal_host("note.youdao.com"));
+        assert!(is_internal_host("youdao.com"));
+        assert!(is_internal_host("urswebzj.nosdn.127.net"));
+        assert!(is_internal_host("open.weixin.qq.com"));
+        assert!(is_internal_host("c.dun.163.com"));
+    }
+
+    #[test]
+    fn rejects_external_hosts() {
+        assert!(!is_internal_host("example.com"));
+        assert!(!is_internal_host("youdao.com.evil.example"));
+        assert!(!is_internal_host("notyoudao.com"));
+        assert!(!is_internal_host(""));
+    }
+
+    #[test]
+    fn non_http_schemes_are_allowed() {
+        let about: tauri::Url = "about:blank".parse().unwrap();
+        assert!(should_allow_navigation(&about));
+    }
 }

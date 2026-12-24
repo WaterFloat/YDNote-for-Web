@@ -17,6 +17,8 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = ["tray-icon", "image-png"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# 站外链接交给系统默认浏览器打开（macOS open / Windows start / Linux xdg-open）。
+open = "5"
 
 # 注意（鸿蒙路线 A）：使用官方 feat/open-harmony 分支时需按
 # docs/tauri-revisit.md §六 的 [patch.crates-io] 覆盖 tauri/wry/tao 等依赖。
