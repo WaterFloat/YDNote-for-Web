@@ -258,8 +258,8 @@ YDNote/
 
 ## 十一、待办（用户登记，待实现）
 
-- [ ] **第三方跳转网页不在 App 内加载，改拉起系统默认浏览器打开**（用户 2026-12-05 登记）。
-      - 进度：**HarmonyOS / Android 已完成**（`onLoadIntercept` / `shouldOverrideUrlLoading`）；**桌面三端（macOS / Windows / Linux）待实现**。
+- [x] **第三方跳转网页不在 App 内加载，改拉起系统默认浏览器打开**（用户 2026-12-05 登记，桌面端已完成）。
+      - 结果（桌面端）：主窗口注册 `on_navigation`（`src-tauri/src/lib.rs` `should_allow_navigation`）——白名单域后缀（有道 / 网易登录与验证码 / 第三方登录域，与 Android·鸿蒙一致）放行，其余 http(s) 链接用 `open::that` 拉起系统默认浏览器并阻止 App 内导航；非 http(s) 协议与第三方登录弹窗不拦截；`cargo test --lib` 3 个单测通过，真机点击站外链接待验证。
       - 背景：点击笔记/菜单中的站外链接（如官网、帮助、第三方内容）时，当前套壳 WebView 直接导航过去，导致 App 内显示非 note.youdao.com 页面。
       - 预期：拦截导航请求，若目标 URL 非 `note.youdao.com`（及必要同源接口/登录域），调用系统 `open` 拉起默认浏览器，App 内保持原页面不变。
       - 实现方向（Tauri 2）：Rust 侧 `on_navigation` 拦截 + `tauri-plugin-opener` / `open::that`；Android/HarmonyOS 侧对应 Intent/startAbility。
